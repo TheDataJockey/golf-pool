@@ -6,8 +6,10 @@
 // weighting (see lib/scoring.js) — lower total wins, like golf.
 //
 // Sections on this page:
-//   1. Pool header + weighting reference card (shows the point
-//      scale for whichever scoring method is active this week)
+//   1. Pool header + weighting reference card, with a toggle any
+//      member can use to switch which scoring method is active
+//      for the current tournament (this is a group decision, so
+//      it's not admin-gated — anyone in the pool can change it)
 //   2. Current Standings — everyone's live rank, gated until
 //      YOU have submitted your own 5 picks
 //   3. Detailed Tracker — same data, broken out pick-by-pick
@@ -43,6 +45,8 @@ export default function MookiesPool({ tournaments, contestMembers, contestPicks,
   const [tiebreakerValue,     setTiebreakerValue]     = useState("");
   const [pendingContestPicks, setPendingContestPicks] = useState([]);
   const [tiebreakerTournament,setTiebreakerTournament]= useState(null);
+  // Whether a scoring-method change is currently being saved
+  const [savingScoring, setSavingScoring] = useState(false);
 
   // While this page is open, refresh live leaderboard positions and
   // pool data immediately, then every 60 seconds. React automatically
@@ -108,6 +112,36 @@ export default function MookiesPool({ tournaments, contestMembers, contestPicks,
         { label:"Rank 46-60", value:"-3 pts", color:"#22c55e" },
         { label:"Rank 60+",   value:"-5 pts", color:"#4a90d9" },
       ];
+
+  // Switches this tournament's scoring method by writing straight to the
+  // tournaments row, then re-fetches so every screen (including any admin
+  // panel showing this tournament) picks up the new value. Any member can
+  // do this — it's a shared pool setting, not an admin-only control.
+  async function handleSetScoringMethod(method) {
+    if (!activeTournament || method === scoringMethod) return;
+    setSavingScoring(true);
+    // Chaining .select() makes Supabase hand back the row(s) it actually
+    // changed. Without it, Supabase reports "success" even if a security
+    // rule silently blocked the write and changed zero rows — chasing
+    // .select() is what lets us tell a real save from a silent no-op.
+    const { data, error } = await supabase.from("tournaments")
+      .update({ contest_scoring_method: method })
+      .eq("id", activeTournament.id)
+      .select();
+    if (error) {
+      // Most likely cause: the contest_scoring_method column doesn't exist
+      // in Supabase yet — see README.md for the one-time ALTER TABLE to run.
+      alert("Couldn't update scoring method: " + error.message);
+    } else if (!data || data.length === 0) {
+      // The write "succeeded" but changed nothing — almost always a Row
+      // Level Security policy silently blocking UPDATE on this table for
+      // the logged-in user's role. See README.md for the policy to add.
+      alert("The scoring method didn't save — Supabase silently blocked the update (likely a Row Level Security policy). See README.md for the fix.");
+    } else {
+      await fetchData();
+    }
+    setSavingScoring(false);
+  }
 
   // Downloads a CSV of the full standings — one row per golfer pick per
   // contestant — for record-keeping outside the app.
@@ -185,10 +219,32 @@ export default function MookiesPool({ tournaments, contestMembers, contestPicks,
       </div>
 
       {/* Weighting reference — reflects whichever scoring method is
-          active for the current tournament */}
+          active for the current tournament. The toggle here is how
+          anyone in the pool switches it — not admin-only, since it's
+          a shared decision for the group, not a moderation action. */}
       <div style={{ background:"rgba(0,51,141,0.08)", border:`1px solid ${BORDER}`, borderRadius:14, padding:"14px 20px" }}>
-        <div style={{ fontSize:11, color:BILLS_RED, letterSpacing:"0.1em", fontWeight:600, marginBottom:10 }}>
-          WEIGHTING SYSTEM — {scoringMethod === "standard_bet" ? "Standard Bet" : "Original"}
+        <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", flexWrap:"wrap", gap:10, marginBottom:10 }}>
+          <div style={{ fontSize:11, color:BILLS_RED, letterSpacing:"0.1em", fontWeight:600 }}>
+            WEIGHTING SYSTEM
+          </div>
+          {activeTournament && (
+            <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+              <div style={{ display:"flex", background:"rgba(255,255,255,0.04)", border:`1px solid ${BORDER}`, borderRadius:20, padding:2 }}>
+                {[
+                  { id:"original",     label:"Original" },
+                  { id:"standard_bet", label:"Standard Bet" },
+                ].map(opt => (
+                  <button key={opt.id}
+                    disabled={savingScoring}
+                    onClick={() => handleSetScoringMethod(opt.id)}
+                    style={{ background: scoringMethod === opt.id ? BILLS_RED : "transparent", border:"none", borderRadius:18, padding:"4px 12px", color: scoringMethod === opt.id ? BILLS_WHITE : "#64748b", fontSize:11, fontWeight: scoringMethod === opt.id ? 700 : 400, cursor: savingScoring ? "default" : "pointer", fontFamily:"'DM Sans', sans-serif" }}>
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              {savingScoring && <span style={{ fontSize:11, color:"#f59e0b" }}>Saving...</span>}
+            </div>
+          )}
         </div>
         <div style={{ display:"flex", gap:12, flexWrap:"wrap" }}>
           {[...weightingTiers, { label:"Missed Cut", value:"80 + weight", color:BILLS_RED }].map(w => (

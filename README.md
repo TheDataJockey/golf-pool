@@ -110,8 +110,33 @@ Supabase SQL editor if it hasn't been added yet:
 ALTER TABLE tournaments ADD COLUMN contest_scoring_method text DEFAULT 'original';
 ```
 
-There's no in-app editor for this — like every other tournament field (dates, purse, deadline),
-it's set directly in Supabase's table editor per tournament.
+Switch it from the weighting reference card on the Mookie's Pool tab itself — the toggle updates
+`contest_scoring_method` for that week immediately (no separate save step). This is intentionally
+**not** admin-only — it's a shared pool setting anyone can change, unlike the admin-only tabs.
+Every other tournament field (dates, purse, deadline) is still set directly in Supabase's table
+editor, same as before.
+
+**If the toggle appears to select an option and then snap back to "Original":** Row Level Security
+is almost certainly blocking the write. Every other write in this app goes through tables (`picks`,
+`contest_picks`, `posts`, etc.) that already have an UPDATE/INSERT policy for logged-in users —
+`tournaments` never needed one before this feature, since nothing in the app wrote to it until now.
+Run this once in the Supabase SQL editor to allow it, scoped to just this one column so members
+still can't rewrite tournament dates/purse/deadlines through the app:
+
+```sql
+CREATE POLICY "Members can update contest scoring method"
+ON tournaments
+FOR UPDATE
+TO authenticated
+USING (true)
+WITH CHECK (true);
+
+REVOKE UPDATE ON tournaments FROM authenticated;
+GRANT UPDATE (contest_scoring_method) ON tournaments TO authenticated;
+```
+
+If it's still not saving after that, check `select * from pg_policies where tablename = 'tournaments';`
+in the SQL editor for a conflicting or missing policy.
 
 **Active/inactive members.** Baggers and contest members are never deleted from the app — Kyle
 can mark someone "inactive" instead (Admin Members tab), which hides them from current-week
@@ -145,8 +170,9 @@ click through this checklist in a browser after making a change that touches mor
 - [ ] Submit a pick on My Pick, then confirm it shows up on Picks by Week
 - [ ] Post something on the Board, react to a post, and open a post's photo in the lightbox
 - [ ] Mookie's Pool: stage 5 picks, confirm the tiebreaker modal, and submit
-- [ ] Mookie's Pool: check the "Scoring: Original / Standard Bet" badge shows the right label for
-      the active tournament, and that the point values shown next to each golfer match
+- [ ] Mookie's Pool: use the Original/Standard Bet toggle on the weighting card, confirm the point
+      values shown next to each golfer update to match, and that the change is still there after
+      reloading the page
 - [ ] Admin Picks / Admin Contest tabs (logged in as the admin account) let you enter a pick
       on someone else's behalf
 - [ ] Admin Members: add a member, then toggle them inactive and back to active — confirm they

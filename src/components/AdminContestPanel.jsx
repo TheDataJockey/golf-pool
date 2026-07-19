@@ -21,7 +21,9 @@ import { getContestWeighting } from "../lib/scoring.js";
 //   tournament    — the tournament row being entered for. Its
 //                   `contest_scoring_method` field (defaults to
 //                   "original" if not set) decides which point
-//                   scale is shown in the golfer list below.
+//                   scale is shown in the golfer list below. It's
+//                   changed from the Mookie's Pool tab, not here —
+//                   see MookiesPool.jsx.
 //   contestMembers, contestPicks, field, supabase, onSaved — same
 //   meaning as elsewhere: full data lists, the Supabase client,
 //   and a callback to refresh data after a save.
