@@ -21,6 +21,11 @@ export default function ThisWeek({ tournaments, field, picks, m }) {
   // page ever needs to know about them.
   const [fieldSearch, setFieldSearch] = useState("");
   const [fieldSort,   setFieldSort]   = useState("position");
+  // On mobile, tapping a golfer's row expands it to reveal the columns
+  // that don't fit on a phone screen (thru/round scores/picked by).
+  // Only one row can be expanded at a time — holds that player's id,
+  // or null if none is expanded.
+  const [expandedPlayerId, setExpandedPlayerId] = useState(null);
 
   const today = new Date();
 
@@ -183,10 +188,11 @@ export default function ThisWeek({ tournaments, field, picks, m }) {
           </div>
         </div>
 
-        {/* Column headers */}
-        <div style={{ display:"grid", gridTemplateColumns: m ? "50px 1fr 60px 50px" : "60px 1fr 60px 55px 55px 55px 55px 55px 55px 120px", gap: m ? 6 : 10, padding:"10px 24px", borderBottom:`1px solid rgba(0,51,141,0.15)`, alignItems:"center" }}>
-          {(m ? ["OWGR","PLAYER","POS","TOT"] : ["OWGR","PLAYER","POS","TOT","THRU","R1","R2","R3","R4","PICKED BY"]).map(h => (
-            <div key={h} style={{ fontSize:10, color:"#475569", letterSpacing:"0.08em", fontWeight:600, textAlign: h === "OWGR" || h === "PLAYER" ? "left" : "center" }}>{h}</div>
+        {/* Column headers. Mobile gets one extra narrow column at the end
+            for the expand/collapse chevron. */}
+        <div style={{ display:"grid", gridTemplateColumns: m ? "50px 1fr 55px 45px 16px" : "60px 1fr 60px 55px 55px 55px 55px 55px 55px 120px", gap: m ? 6 : 10, padding:"10px 24px", borderBottom:`1px solid rgba(0,51,141,0.15)`, alignItems:"center" }}>
+          {(m ? ["OWGR","PLAYER","POS","TOT",""] : ["OWGR","PLAYER","POS","TOT","THRU","R1","R2","R3","R4","PICKED BY"]).map((h, i) => (
+            <div key={h || `col-${i}`} style={{ fontSize:10, color:"#475569", letterSpacing:"0.08em", fontWeight:600, textAlign: h === "OWGR" || h === "PLAYER" ? "left" : "center" }}>{h}</div>
           ))}
         </div>
 
@@ -229,34 +235,60 @@ export default function ThisWeek({ tournaments, field, picks, m }) {
             if (displayField.length === 0)
               return <div style={{ padding:40, textAlign:"center", color:"#475569", fontSize:14 }}>No golfers found</div>;
 
-            return displayField.map((player, i) => (
-              <div key={player.id} style={{ display:"grid", gridTemplateColumns: m ? "50px 1fr 60px 50px" : "60px 1fr 60px 55px 55px 55px 55px 55px 55px 100px", gap: m ? 6 : 10, padding: m ? "8px 16px" : "10px 24px", borderBottom:`1px solid rgba(0,51,141,0.06)`, background: player.pickedBy ? "rgba(198,12,48,0.05)" : i % 2 === 0 ? "rgba(255,255,255,0.01)" : "transparent", alignItems:"center" }}>
-                <div style={{ fontFamily:"'DM Mono', monospace", fontSize: m ? 11 : 12, color: !player.owgr_rank ? "#334155" : player.owgr_rank <= 10 ? BILLS_RED : player.owgr_rank <= 50 ? "#4a90d9" : "#475569" }}>{player.owgr_rank ? `#${player.owgr_rank}` : "—"}</div>
-                <div style={{ fontSize: m ? 12 : 13, color: player.pickedBy ? BILLS_WHITE : "#94a3b8", fontWeight: player.pickedBy ? 600 : 400 }}>
-                  {player.player_name}
-                  {player.amateur && <span style={{ fontSize:10, color:"#475569", marginLeft:4 }}>(A)</span>}
-                </div>
-                <div style={{ fontFamily:"'DM Mono', monospace", fontSize:11, color: player.current_position && player.current_position <= 10 ? BILLS_RED : "#64748b", textAlign:"center" }}>
-                  {player.current_position ? `T${player.current_position}` : "—"}
-                </div>
-                <div style={{ fontFamily:"'DM Mono', monospace", fontSize:11, color: player.total_to_par < 0 ? "#22c55e" : player.total_to_par > 0 ? "#ef4444" : player.total_to_par === 0 ? "#64748b" : "#475569", textAlign:"center" }}>
-                  {player.total_to_par !== null && player.total_to_par !== undefined
-                    ? player.total_to_par > 0 ? `+${player.total_to_par}` : player.total_to_par === 0 ? "E" : player.total_to_par
-                    : "—"}
-                </div>
-                {!m && <>
-                  <div style={{ fontFamily:"'DM Mono', monospace", fontSize:11, color:"#64748b", textAlign:"center" }}>
-                    {player.thru !== null && player.thru !== undefined ? (player.thru === 18 ? "F" : `${player.thru}`) : "—"}
+            // Shared row-color logic (used by both the round-score cells
+            // in the desktop columns and the expanded mobile detail panel).
+            const roundColor = (r) => r !== null && r < 0 ? "#22c55e" : r > 0 ? "#ef4444" : "#64748b";
+            const roundText  = (r) => r !== null && r !== undefined ? (r > 0 ? `+${r}` : r === 0 ? "E" : r) : "—";
+
+            return displayField.map((player, i) => {
+              const isExpanded = expandedPlayerId === player.id;
+              return (
+              <div key={player.id}>
+                <div
+                  onClick={m ? () => setExpandedPlayerId(isExpanded ? null : player.id) : undefined}
+                  style={{ display:"grid", gridTemplateColumns: m ? "50px 1fr 55px 45px 16px" : "60px 1fr 60px 55px 55px 55px 55px 55px 55px 100px", gap: m ? 6 : 10, padding: m ? "8px 16px" : "10px 24px", borderBottom: m && isExpanded ? "none" : "1px solid rgba(0,51,141,0.06)", background: isExpanded ? "rgba(198,12,48,0.06)" : player.pickedBy ? "rgba(198,12,48,0.05)" : i % 2 === 0 ? "rgba(255,255,255,0.01)" : "transparent", alignItems:"center", cursor: m ? "pointer" : "default" }}>
+                  <div style={{ fontFamily:"'DM Mono', monospace", fontSize: m ? 11 : 12, color: !player.owgr_rank ? "#334155" : player.owgr_rank <= 10 ? BILLS_RED : player.owgr_rank <= 50 ? "#4a90d9" : "#475569" }}>{player.owgr_rank ? `#${player.owgr_rank}` : "—"}</div>
+                  <div style={{ fontSize: m ? 12 : 13, color: player.pickedBy ? BILLS_WHITE : "#94a3b8", fontWeight: player.pickedBy ? 600 : 400 }}>
+                    {player.player_name}
+                    {player.amateur && <span style={{ fontSize:10, color:"#475569", marginLeft:4 }}>(A)</span>}
                   </div>
-                  {[player.r1, player.r2, player.r3, player.r4].map((r, ri) => (
-                    <div key={ri} style={{ fontFamily:"'DM Mono', monospace", fontSize:11, color: r !== null && r < 0 ? "#22c55e" : r > 0 ? "#ef4444" : "#64748b", textAlign:"center" }}>
-                      {r !== null && r !== undefined ? r > 0 ? `+${r}` : r === 0 ? "E" : r : "—"}
+                  <div style={{ fontFamily:"'DM Mono', monospace", fontSize:11, color: player.current_position && player.current_position <= 10 ? BILLS_RED : "#64748b", textAlign:"center" }}>
+                    {player.current_position ? `T${player.current_position}` : "—"}
+                  </div>
+                  <div style={{ fontFamily:"'DM Mono', monospace", fontSize:11, color: player.total_to_par < 0 ? "#22c55e" : player.total_to_par > 0 ? "#ef4444" : player.total_to_par === 0 ? "#64748b" : "#475569", textAlign:"center" }}>
+                    {player.total_to_par !== null && player.total_to_par !== undefined
+                      ? player.total_to_par > 0 ? `+${player.total_to_par}` : player.total_to_par === 0 ? "E" : player.total_to_par
+                      : "—"}
+                  </div>
+                  {m && (
+                    <div style={{ fontSize:10, color: isExpanded ? BILLS_RED : "#475569", textAlign:"center" }}>{isExpanded ? "▴" : "▾"}</div>
+                  )}
+                  {!m && <>
+                    <div style={{ fontFamily:"'DM Mono', monospace", fontSize:11, color:"#64748b", textAlign:"center" }}>
+                      {player.thru !== null && player.thru !== undefined ? (player.thru === 18 ? "F" : `${player.thru}`) : "—"}
                     </div>
-                  ))}
-                  <div style={{ fontSize:12, color:BILLS_RED, fontWeight:600, textAlign:"center" }}>{player.pickedBy || ""}</div>
-                </>}
+                    {[player.r1, player.r2, player.r3, player.r4].map((r, ri) => (
+                      <div key={ri} style={{ fontFamily:"'DM Mono', monospace", fontSize:11, color: roundColor(r), textAlign:"center" }}>
+                        {roundText(r)}
+                      </div>
+                    ))}
+                    <div style={{ fontSize:12, color:BILLS_RED, fontWeight:600, textAlign:"center" }}>{player.pickedBy || ""}</div>
+                  </>}
+                </div>
+
+                {/* Expanded detail panel — mobile only, one row at a time */}
+                {m && isExpanded && (
+                  <div style={{ display:"flex", flexWrap:"wrap", gap:14, padding:"8px 16px 10px 62px", background:"rgba(198,12,48,0.03)", borderBottom:"1px solid rgba(0,51,141,0.06)", fontFamily:"'DM Mono', monospace", fontSize:11 }}>
+                    <span style={{ color:"#64748b" }}>THRU {player.thru !== null && player.thru !== undefined ? (player.thru === 18 ? "F" : player.thru) : "—"}</span>
+                    {[player.r1, player.r2, player.r3, player.r4].map((r, ri) => (
+                      <span key={ri} style={{ color: roundColor(r) }}>R{ri + 1} {roundText(r)}</span>
+                    ))}
+                    {player.pickedBy && <span style={{ color:BILLS_RED, fontFamily:"'DM Sans', sans-serif", fontWeight:600 }}>Picked by {player.pickedBy}</span>}
+                  </div>
+                )}
               </div>
-            ));
+              );
+            });
           })()}
         </div>
       </div>
