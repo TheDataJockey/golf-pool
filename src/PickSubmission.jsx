@@ -1,31 +1,45 @@
+// ============================================================
+// PickSubmission.jsx
+// ------------------------------------------------------------
+// A standalone, "no login required" page. Its whole job is to
+// let ONE bagger submit (or change) their weekly golfer pick
+// from a link they were emailed — for someone who doesn't want
+// to open the full app and log in.
+//
+// It never touches App.jsx's data or state — see main.jsx for
+// how the browser decides whether to show this page or the main
+// App at all. This page fetches everything it needs on its own,
+// straight from Supabase, using two pieces of info baked into
+// the URL:
+//   ?bagger=<bagger id>&week=<tournament week number>
+//
+// (Those two values are what "send-pick-request" — a Supabase
+// Edge Function — puts into the emailed link for each bagger.)
+// ============================================================
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase.js";
-
-
-const BILLS_RED = "#C60C30";
-const BILLS_WHITE = "#FFFFFF";
-const BG = "#040d1f";
-const BORDER = "rgba(0,51,141,0.25)";
+import { BILLS_RED, BILLS_WHITE, BG, BORDER } from "./lib/constants.js";
 
 export default function PickSubmission() {
+  // Who's picking, and for which tournament — filled in by loadData below
   const [bagger, setBagger] = useState(null);
   const [tournament, setTournament] = useState(null);
+  // The full list of golfers available to pick this week
   const [field, setField] = useState([]);
+  // The golfer currently highlighted (not yet submitted)
   const [selectedGolfer, setSelectedGolfer] = useState("");
+  // Golfer names (lowercased) this bagger has already used in prior weeks
   const [existingPicks, setExistingPicks] = useState([]);
+  // This bagger's pick for the CURRENT week, if they already made one
   const [currentPick, setCurrentPick] = useState(null);
+  // What the page is currently showing: "loading" | "error" | "locked" | "open" | "submitting" | "submitted"
   const [status, setStatus] = useState("loading");
   const [message, setMessage] = useState("");
   const [search, setSearch] = useState("");
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const baggerId = params.get("bagger");
-    const weekNum = params.get("week");
-    console.log("baggerId:", baggerId, "weekNum:", weekNum);
-    if (baggerId && weekNum) loadData(baggerId, weekNum);
-    else setStatus("error");
-  }, []);
 
+  // Loads everything this page needs: the tournament, the bagger,
+  // this week's field, and the bagger's pick history — then decides
+  // whether picking should be open or locked.
   async function loadData(baggerId, weekNum) {
     try {
       const { data: t, error: tErr } = await supabase
@@ -34,6 +48,10 @@ export default function PickSubmission() {
         .eq("week_number", weekNum)
         .single();
 
+      // .single() expects exactly one matching row — if the week
+      // number in the link doesn't match a real tournament, tErr
+      // will be set (or t will be empty), so we treat that as an
+      // invalid link rather than crashing.
       if (tErr || !t) { setStatus("error"); return; }
       setTournament(t);
 
@@ -46,6 +64,9 @@ export default function PickSubmission() {
       if (bErr || !b) { setStatus("error"); return; }
       setBagger(b);
 
+      // Fetch the remaining three pieces of data at the same time
+      // (rather than one after another) since none of them depend
+      // on each other — this makes the page load noticeably faster.
       const [{ data: f }, { data: p }, { data: cp }] = await Promise.all([
         supabase.from("weekly_field").select("*").order("owgr_rank", { ascending: true, nullsFirst: false }),
         supabase.from("picks").select("golfer_name").eq("bagger_id", baggerId),
@@ -56,6 +77,8 @@ export default function PickSubmission() {
       setExistingPicks(p?.map(pick => pick.golfer_name.toLowerCase()) || []);
       if (cp?.[0]) setCurrentPick(cp[0]);
 
+      // Picking can be closed two ways: Kyle manually locks a
+      // tournament (picks_locked), or the deadline has simply passed.
       if (t.picks_locked) {
         setStatus("locked");
         return;
@@ -64,8 +87,6 @@ export default function PickSubmission() {
       if (t.pick_deadline) {
         const deadline = new Date(t.pick_deadline);
         const now = new Date();
-        console.log("Deadline UTC:", deadline.toISOString());
-        console.log("Now UTC:", now.toISOString());
         if (now.toISOString() > deadline.toISOString()) {
           setStatus("locked");
           return;
@@ -80,6 +101,29 @@ export default function PickSubmission() {
     }
   }
 
+  // useEffect runs code after the page first renders — here, it's
+  // used to read the "?bagger=...&week=..." values out of the URL
+  // and kick off loadData() exactly once when the page opens (the
+  // empty `[]` at the end means "only run this once, not on every
+  // re-render").
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const baggerId = params.get("bagger");
+    const weekNum = params.get("week");
+    // This is a standard "load data once when the page opens" effect,
+    // not a repeated sync — the lint rule below is written for effects
+    // that re-run on every render, which this one (empty deps array)
+    // doesn't do, so it's safe to disable here.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (baggerId && weekNum) loadData(baggerId, weekNum);
+    else setStatus("error");
+  }, []);
+
+  // Saves the selected golfer as this bagger's pick for this
+  // tournament. `upsert` with `onConflict` means: create a new pick
+  // row, but if one already exists for this bagger+tournament,
+  // overwrite it instead of making a duplicate — this is what lets
+  // someone change their mind before the deadline.
   async function submitPick() {
     if (!selectedGolfer || !bagger || !tournament) return;
     setStatus("submitting");
@@ -100,6 +144,8 @@ export default function PickSubmission() {
     }
   }
 
+  // The golfer list shown to pick from: matches the search box text,
+  // and excludes any golfer already used in a prior week this season.
   const filteredField = field.filter(p =>
     p.player_name.toLowerCase().includes(search.toLowerCase()) &&
     !existingPicks.includes(p.player_name.toLowerCase())
@@ -109,6 +155,9 @@ export default function PickSubmission() {
   const timeLeft = deadline ? deadline - new Date() : null;
   const hoursLeft = timeLeft ? Math.floor(timeLeft / (1000 * 60 * 60)) : null;
 
+  // Each `status` value gets its own full-page view below — these
+  // early `return`s mean once one matches, none of the code after
+  // it runs for this render.
   if (status === "loading") return (
     <div style={{ minHeight: "100vh", background: BG, display: "flex", alignItems: "center", justifyContent: "center", color: "#64748b", fontFamily: "'DM Sans', sans-serif" }}>
       Loading...

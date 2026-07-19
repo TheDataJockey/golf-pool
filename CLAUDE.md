@@ -1,0 +1,79 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+"Baggers Golf Pool" (baggersgolf.com) — a season-long PGA Tour golf pick'em pool for a private group, plus a secondary sub-contest called "Mookie's Pool". Single-page React app backed by Supabase (Postgres + Auth + Storage + Edge Functions). No server of its own — all backend logic lives in Supabase.
+
+See `README.md` for setup instructions, the full file map, and a plain-English walkthrough of the scoring rules — this file is aimed at Claude Code sessions working in the repo, not a general project intro.
+
+## Commands
+
+```
+npm run dev       # start Vite dev server
+npm run build     # production build
+npm run lint      # ESLint (flat config, eslint.config.js)
+npm run test      # Vitest — covers everything in src/lib/
+npm run preview   # preview a production build
+```
+
+Env vars (`.env`, not committed): `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
+
+## Architecture
+
+### Two entry points, one bundle
+
+`src/main.jsx` picks which top-level component to mount based on the URL, with no router library:
+- path contains `"pick"` → `PickSubmission.jsx` — a standalone, unauthenticated page opened from an emailed link (`?bagger=<id>&week=<n>`) that lets a single bagger submit/change their weekly pick before the deadline.
+- otherwise → `App.jsx` — the full authenticated app (dashboard, admin, etc.).
+
+These two components do not share state; `PickSubmission.jsx` makes its own Supabase queries independently of `App.jsx`.
+
+### `App.jsx` is a thin shell — the real content lives elsewhere
+
+As of the 2026-07-19 rewrite, `App.jsx` is ~700 lines and owns only what's genuinely cross-cutting: auth/session, the core Supabase-fetched data arrays, which nav tab (`page` state) is active, and the persistent header/sidebar. There is still no router — `page` state plus conditional rendering drives navigation, with nav items declared in `NAV` (now in `src/lib/constants.js`, not `App.jsx`).
+
+Everything else lives in its own file:
+- `src/lib/` — pure functions, no React, fully unit-tested (`npm run test`): `constants.js` (colors, `NAV`, `ADMIN_EMAIL`, static lookup tables), `format.js` (currency formatting), `scoring.js` (all pool-scoring math — `tournamentEnd`, `getContestWeighting*`, `enrichContestPicks`, `computeMemberStandings`, `computeSeasonTotals`)
+- `src/components/` — `Avatar.jsx`, the 3 admin-only panels (`AdminPicksPanel`, `AdminContestPanel`, `AdminMembersPanel`), `ProfileModal.jsx`, `TiebreakerModal.jsx`
+- `src/components/pages/` — one file per nav tab, named to match: `Dashboard.jsx`, `ThisWeek.jsx`, `MyPick.jsx`, `PicksByWeek.jsx`, `Board.jsx`, `Schedule.jsx`, `Members.jsx`, `MookiesPool.jsx`
+
+State ownership: each page component owns its own page-local UI state (search boxes, staged picks, modal-open flags) via its own `useState`. `App.jsx` only keeps state that's read by more than one page, or by the persistent header/sidebar (e.g. `activeBaggers`, `weekNums`). Before moving a piece of state, grep for every read/write site first — a few state variables look page-local but aren't (e.g. `uploadingAvatar` is shared between the Members page and the Profile modal, since either can trigger a photo upload).
+
+All Supabase calls are still made directly from inside components with the shared `supabase` client (`src/supabase.js`) — there is no data-access layer or API client to route through.
+
+### Two pool types share most of the schema
+
+- **Main pool ("baggers")** — table `baggers`, weekly single-golfer picks in `picks`, joined to `tournaments`.
+- **Mookie's Pool ("contest")** — table `contest_members` (a separate member list, not the same rows as `baggers` — a person can exist in one, both, or neither), 5 golfer picks per tournament in `contest_picks`, historical results in `contest_scores`.
+- A member's `pools` column (JSON array, e.g. `["main"]`, `["main","contest"]`) controls which NAV tabs and data they see. `loggedInBagger` vs `loggedInMember` in `App.jsx` state distinguishes "is a `baggers` row" from "is only a `contest_members` row".
+- Both pools read live tournament data from the shared `weekly_field` table (current OWGR rank + `current_position`), populated by the `get-field` and `get-live-positions` Edge Functions.
+- Mookie's Pool scoring is OWGR-rank-weighted net scoring, not raw finish position — see `src/lib/scoring.js` for the actual rules (best-4-of-5 picks count, lower net score wins). There are now **two** selectable weighting scales per tournament (`tournaments.contest_scoring_method`: `'original'` or `'standard_bet'`, defaulting to `'original'`) — see the README's scoring table before assuming there's only one.
+- `baggers.is_active` / `contest_members.is_active` (boolean, default `true`) control whether someone shows up in current-week UI without ever deleting their historical data — see `AdminMembersPanel.jsx`.
+
+### Admin
+
+Admin tabs (`admin`, `admincontest`, `adminmembers` in `NAV`) are gated purely client-side by `ADMIN_EMAIL` (`kjbialek@gmail.com`, in `src/lib/constants.js`) compared against the logged-in Supabase Auth session email — there is no server-side role check beyond whatever Postgres RLS policies exist in Supabase itself.
+
+### Supabase Edge Functions (`supabase/functions/`)
+
+Deno functions, each with its own `deno.json` and `.npmrc`, deployed independently of the Vite app (not built by `npm run build`):
+- `get-field` — pulls the current tournament field + OWGR rankings from the Datagolf API, upserts into `weekly_field`. Fully implemented.
+- `get-live-positions` — intended to refresh live leaderboard positions into `weekly_field.current_position` (called by `App.jsx`'s `refreshLivePositions`, polled every 60s while the Mookie's Pool tab is open). **Still the unmodified Supabase function template ("Hello from Functions!") — not implemented**, despite the frontend already depending on it. Don't assume round-by-round or hole-by-hole live scoring exists anywhere in this codebase — it doesn't yet.
+- `send-pick-request` — emails all baggers a pick-submission link via Resend, for the next unlocked tournament.
+- `send-weekly-results` — currently the unmodified template; not implemented.
+
+Local dev / config for these lives in `supabase/config.toml`. Secrets (`DATAGOLF_API_KEY`, `RESEND_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) are Edge Function environment variables in Supabase, not in the repo's `.env`.
+
+### Storage buckets
+
+Two Supabase Storage buckets are used directly from the client: `avatars` (profile photos) and `"Post Images"` (bulletin board attachments, note the literal space in the bucket name).
+
+### Styling
+
+No CSS framework — everything is inline `style={{...}}` objects using a small palette of shared color constants (`BILLS_BLUE`, `BILLS_RED`, `BG`, `BORDER`, etc. — a Buffalo Bills–themed brand palette) in `src/lib/constants.js`. Responsive behavior is hand-rolled via an `isMobile` boolean (`window.innerWidth <= 768`, shortened to `m` when passed down as a prop) rather than CSS media queries. `src/index.css` is a minimal global reset only (no default browser margin, background matches the app's dark theme) — it is intentionally not where the app's actual visual design lives.
+
+### Before trusting old context about "known bugs" here
+
+This repo's history includes a stretch where an uncommitted, half-finished working-tree edit (never committed) was mistaken for the real app's state by an earlier session, and documented as fact. If something in a memory, an old note, or a stale doc describes a bug, always verify against `git status`/`git diff` and the actual current file before acting on it.

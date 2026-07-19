@@ -1,16 +1,156 @@
-# React + Vite
+# Baggers Golf Pool
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A season-long PGA Tour golf pick'em pool for a private group ("Baggers"), plus a secondary
+side-contest called **Mookie's Pool**. Built as a single-page React app backed entirely by
+Supabase (database, login, file storage, and a handful of small server-side functions) — there
+is no separate backend server to run or deploy.
 
-Currently, two official plugins are available:
+Live site: [baggersgolf.com](https://baggersgolf.com)
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## What the two pools do
 
-## React Compiler
+- **Main pool ("Baggers")** — every week, each bagger picks one PGA Tour golfer. That golfer's
+  tournament earnings become the bagger's score for the week. A golfer can only be picked once
+  per bagger per season, so you can't just keep picking whoever's hot.
+- **Mookie's Pool ("the contest")** — a separate, harder game. Each member picks 5 golfers for
+  the week; their best 4 finishes count (the worst one is dropped). Every pick's finish position
+  gets adjusted by a points weighting based on that golfer's world ranking, so picking a famous
+  favorite is penalized and picking an underdog is rewarded. Lowest total wins, like real golf
+  scoring. The exact weighting scale used can differ week to week — see "Scoring in depth" below.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Getting set up
 
-## Expanding the ESLint configuration
+```
+npm install
+npm run dev       # start a local dev server
+npm run build     # build for production (outputs to dist/)
+npm run lint      # check code style/quality
+npm run test      # run the automated test suite
+```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+You'll also need a `.env` file (not committed to git) with:
+
+```
+VITE_SUPABASE_URL=<your Supabase project URL>
+VITE_SUPABASE_ANON_KEY=<your Supabase anon/public key>
+```
+
+## How the app is structured
+
+There's no router library — `src/main.jsx` looks at the page's URL and picks one of two
+top-level screens to show:
+
+- A URL containing `pick` (e.g. `/?bagger=123&week=5`, the link emailed to baggers each week)
+  shows `PickSubmission.jsx` — a small, standalone page that lets one person submit their pick
+  without logging in.
+- Every other URL shows `App.jsx` — the full site (dashboard, admin tools, everything else).
+
+These two don't share any code or state; `PickSubmission.jsx` fetches its own data directly.
+
+### Where to find things
+
+```
+src/
+  main.jsx              — picks which of the two screens above to show
+  supabase.js           — the one shared connection to Supabase
+  App.jsx               — the app "shell": login, shared data fetching, nav — see below
+  PickSubmission.jsx     — the standalone emailed-pick-link page
+
+  lib/                  — plain functions with no UI, fully unit-tested (npm run test)
+    constants.js         — brand colors, the nav tab list, a couple of static lookup tables
+    format.js             — dollar-amount formatting helpers
+    scoring.js            — ALL the pool scoring math lives here (see below)
+
+  components/
+    Avatar.jsx                    — the circular profile-picture bubble used everywhere
+    AdminPicksPanel.jsx            — admin tool: enter a bagger's pick on their behalf
+    AdminContestPanel.jsx          — admin tool: enter a contest member's picks on their behalf
+    AdminMembersPanel.jsx          — admin tool: manage/add/deactivate members
+    ProfileModal.jsx               — the "My Profile" popup
+    TiebreakerModal.jsx            — the popup shown after staging 5 Mookie's Pool picks
+    pages/               — one file per nav tab, matching the tab names exactly:
+      Dashboard.jsx, ThisWeek.jsx, MyPick.jsx, PicksByWeek.jsx,
+      Board.jsx, Schedule.jsx, Members.jsx, MookiesPool.jsx
+```
+
+`App.jsx` itself only owns what's genuinely shared across every tab: who's logged in, the data
+fetched from Supabase, which tab is currently showing, and the header/sidebar. Each tab's actual
+content and its own on-screen state (search boxes, form fields, etc.) live in that tab's own file
+under `components/pages/` and are passed only the data they need as props.
+
+## Scoring in depth
+
+All of this lives in `src/lib/scoring.js`, with a full test suite in `src/lib/scoring.test.js` —
+if you ever change the scoring rules, the tests will tell you immediately if the math broke.
+
+**Mookie's Pool weighting.** Every golfer has a world ranking (OWGR). Picking a highly-ranked
+golfer is the "safe" choice, so a *penalty* (positive number) is added to their finish position;
+picking a lower-ranked golfer is "risky," so a *bonus* (negative number) is subtracted instead.
+There are two different weighting scales a tournament can use, chosen per week by Kyle:
+
+| OWGR rank | "Original" (the classic scale) | "Standard Bet" (a wider spread) |
+|---|---|---|
+| 1–10  | +5 | +7 |
+| 11–15 | +5 | +5 |
+| 16–20 | +3 | +5 |
+| 21–30 | +3 | +3 |
+| 31–40 | 0  | 0  |
+| 41–45 | 0  | -3 |
+| 46–50 | -3 | -3 |
+| 51–60 | -3 | -5 |
+| 61+   | -5 | -7 |
+
+Which scale applies to a given week is read from `tournaments.contest_scoring_method` in
+Supabase (`'original'` or `'standard_bet'`) — **this column must exist in Supabase for the
+"Standard Bet" option to be usable.** If it's missing or blank for a tournament, the app quietly
+falls back to "Original," so nothing breaks for weeks Kyle hasn't set it on. Run once in the
+Supabase SQL editor if it hasn't been added yet:
+
+```sql
+ALTER TABLE tournaments ADD COLUMN contest_scoring_method text DEFAULT 'original';
+```
+
+There's no in-app editor for this — like every other tournament field (dates, purse, deadline),
+it's set directly in Supabase's table editor per tournament.
+
+**Active/inactive members.** Baggers and contest members are never deleted from the app — Kyle
+can mark someone "inactive" instead (Admin Members tab), which hides them from current-week
+displays while keeping every bit of their past history intact. This needs an `is_active` boolean
+column (default `true`) on both the `baggers` and `contest_members` tables:
+
+```sql
+ALTER TABLE baggers ADD COLUMN is_active boolean DEFAULT true;
+ALTER TABLE contest_members ADD COLUMN is_active boolean DEFAULT true;
+```
+
+## Supabase Edge Functions
+
+A few small server-side functions live in `supabase/functions/`, deployed separately from the
+web app (they're not part of `npm run build`):
+
+- `get-field` — pulls the current tournament field + world rankings from the Datagolf API
+- `get-live-positions` — refreshes live leaderboard positions during a tournament
+- `send-pick-request` — emails baggers their weekly pick-submission link
+- `send-weekly-results` — (not yet implemented)
+
+## Testing
+
+Pure logic (scoring math, currency formatting) is covered by an automated test suite —
+run it with `npm run test`. UI screens that depend on a live Supabase connection aren't
+automatically tested (mocking Supabase for that would cost more than it'd catch); instead,
+click through this checklist in a browser after making a change that touches more than one file:
+
+- [ ] Log in, and confirm the dashboard loads with the season leaderboard and charts
+- [ ] This Week / My Pick / Picks by Week / Board / Schedule / Members tabs each load without errors
+- [ ] Submit a pick on My Pick, then confirm it shows up on Picks by Week
+- [ ] Post something on the Board, react to a post, and open a post's photo in the lightbox
+- [ ] Mookie's Pool: stage 5 picks, confirm the tiebreaker modal, and submit
+- [ ] Mookie's Pool: check the "Scoring: Original / Standard Bet" badge shows the right label for
+      the active tournament, and that the point values shown next to each golfer match
+- [ ] Admin Picks / Admin Contest tabs (logged in as the admin account) let you enter a pick
+      on someone else's behalf
+- [ ] Admin Members: add a member, then toggle them inactive and back to active — confirm they
+      disappear/reappear from the Dashboard and Members tab (not from past picks/history)
+- [ ] Open "My Profile," change a field, save, and confirm it persists after reloading
+- [ ] Re-check the above at a mobile screen width — the app is hand-rolled responsive (no CSS
+      media queries), so mobile and desktop layouts are genuinely different code paths

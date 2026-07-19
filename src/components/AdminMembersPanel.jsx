@@ -1,0 +1,420 @@
+// ============================================================
+// AdminMembersPanel.jsx
+// ------------------------------------------------------------
+// The "Admin Members" tab — only Kyle can see this. It lets him
+// manage the people in both pools:
+//   - Baggers (main pool members)
+//   - Contest members (Mookie's Pool members)
+//
+// Members are never permanently deleted here — instead, Kyle can
+// mark someone "inactive." An inactive member's historical picks
+// and scores stay in Supabase forever (nothing is lost), but they
+// stop showing up in the current week's UI (leaderboards, pick
+// lists, etc.) until reactivated. This matters for a pool that
+// runs season after season: someone who skips 2026 shouldn't have
+// their name erased from 2025's history.
+//
+// This requires an `is_active` column on both the `baggers` and
+// `contest_members` tables in Supabase (boolean, default true).
+// ============================================================
+import { useState } from "react";
+import { BORDER, BILLS_RED, BILLS_WHITE, COLORS } from "../lib/constants.js";
+import Avatar from "./Avatar.jsx";
+
+// Props (all passed down from App.jsx):
+//   baggers, contestMembers — the FULL, unfiltered member lists
+//                              (including inactive ones — this
+//                              panel is the one place that needs
+//                              to see everybody so Kyle can flip
+//                              them back on)
+//   supabase   — the shared Supabase client
+//   onSaved    — called after any change, so App.jsx refetches data
+//   m          — true when viewing on a mobile-sized screen
+export default function AdminMembersPanel({ baggers, contestMembers, supabase, onSaved, m }) {
+  // Which sub-tab is showing: the Baggers list or the Contest list
+  const [tab,         setTab]         = useState("baggers");
+  // ID of the row currently being edited (name/email/pools), or null
+  const [editingId,   setEditingId]   = useState(null);
+  // The in-progress edits for that row, kept separate from the
+  // real data until "Save" is clicked
+  const [editData,    setEditData]    = useState({});
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [newMember,   setNewMember]   = useState({ name: "", email: "", pools: '["main"]' });
+  const [saving,      setSaving]      = useState(false);
+  const [msg,          setMsg]        = useState("");
+
+  // Shows a status message (success or error) for 3 seconds, then
+  // clears it automatically.
+  function resetMsg() { setTimeout(() => setMsg(""), 3000); }
+
+  // Split each list into active / inactive so we can show two
+  // separate sections below. `!== false` (rather than `=== true`)
+  // means a member whose is_active column happens to be null/blank
+  // in Supabase still counts as active by default.
+  const activeBaggers   = baggers.filter(b => b.is_active !== false);
+  const inactiveBaggers = baggers.filter(b => b.is_active === false);
+  const activeContest   = contestMembers.filter(cm => cm.is_active !== false);
+  const inactiveContest = contestMembers.filter(cm => cm.is_active === false);
+
+  async function toggleBaggerActive(b) {
+    setSaving(true);
+    const { error } = await supabase.from("baggers")
+      .update({ is_active: !b.is_active })
+      .eq("id", b.id);
+    if (!error) { await onSaved(); setMsg(`✅ ${b.name} marked ${!b.is_active ? "active" : "inactive"}`); }
+    else { setMsg("❌ " + error.message); }
+    setSaving(false); resetMsg();
+  }
+
+  async function toggleContestActive(member) {
+    setSaving(true);
+    const { error } = await supabase.from("contest_members")
+      .update({ is_active: !member.is_active })
+      .eq("id", member.id);
+    if (!error) { await onSaved(); setMsg(`✅ ${member.name} marked ${!member.is_active ? "active" : "inactive"}`); }
+    else { setMsg("❌ " + error.message); }
+    setSaving(false); resetMsg();
+  }
+
+  async function handleSaveBagger() {
+    if (!editData.name || !editData.email) { setMsg("❌ Name and email are required"); resetMsg(); return; }
+    setSaving(true);
+    const { error } = await supabase.from("baggers")
+      .update({ name: editData.name, email: editData.email.toLowerCase(), pools: editData.pools })
+      .eq("id", editingId);
+    if (!error) { await onSaved(); setEditingId(null); setMsg("✅ Bagger updated"); }
+    else { setMsg("❌ " + error.message); }
+    setSaving(false); resetMsg();
+  }
+
+  async function handleSaveContest() {
+    if (!editData.name) { setMsg("❌ Name is required"); resetMsg(); return; }
+    setSaving(true);
+    const { error } = await supabase.from("contest_members")
+      .update({ name: editData.name, email: editData.email?.toLowerCase() || null })
+      .eq("id", editingId);
+    if (!error) { await onSaved(); setEditingId(null); setMsg("✅ Member updated"); }
+    else { setMsg("❌ " + error.message); }
+    setSaving(false); resetMsg();
+  }
+
+  async function handleAddBagger() {
+    if (!newMember.name || !newMember.email) { setMsg("❌ Name and email required"); resetMsg(); return; }
+    setSaving(true);
+    const { error } = await supabase.from("baggers").insert({
+      name:      newMember.name,
+      email:     newMember.email.toLowerCase(),
+      pools:     JSON.parse(newMember.pools),
+      is_active: true,
+    });
+    if (!error) { await onSaved(); setShowAddForm(false); setNewMember({ name: "", email: "", pools: '["main"]' }); setMsg("✅ Bagger added"); }
+    else { setMsg("❌ " + error.message); }
+    setSaving(false); resetMsg();
+  }
+
+  async function handleAddContest() {
+    if (!newMember.name) { setMsg("❌ Name required"); resetMsg(); return; }
+    setSaving(true);
+    const { error } = await supabase.from("contest_members").insert({
+      name:      newMember.name,
+      email:     newMember.email?.toLowerCase() || null,
+      pools:     ["contest"],
+      is_active: true,
+    });
+    if (!error) { await onSaved(); setShowAddForm(false); setNewMember({ name: "", email: "", pools: '["main"]' }); setMsg("✅ Contest member added"); }
+    else { setMsg("❌ " + error.message); }
+    setSaving(false); resetMsg();
+  }
+
+  const inputStyle = {
+    background: "rgba(255,255,255,0.06)", border: `1px solid ${BORDER}`, borderRadius: 8,
+    padding: "8px 12px", color: BILLS_WHITE, fontSize: 13,
+    fontFamily: "'DM Sans', sans-serif", outline: "none", width: "100%", boxSizing: "border-box"
+  };
+
+  // One row in the Baggers list. Defined here (nested inside the
+  // main component) because it needs access to editingId/editData/
+  // etc. from above — it's not meant to be reused anywhere else.
+  function BaggerRow({ b, i }) {
+    const isInactive = b.is_active === false;
+    return (
+      <div style={{ borderBottom: `1px solid rgba(0,51,141,0.06)`, background: isInactive ? "rgba(0,0,0,0.1)" : i % 2 === 0 ? "rgba(255,255,255,0.01)" : "transparent", opacity: isInactive ? 0.65 : 1 }}>
+        {editingId === b.id ? (
+          <div style={{ padding: "12px 18px", display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ display: "grid", gridTemplateColumns: m ? "1fr" : "1fr 1fr auto", gap: 10, alignItems: "end" }}>
+              <div>
+                <div style={{ fontSize: 11, color: "#64748b", marginBottom: 4 }}>NAME</div>
+                <input value={editData.name || ""} onChange={e => setEditData(p => ({ ...p, name: e.target.value }))} style={inputStyle} />
+              </div>
+              <div>
+                <div style={{ fontSize: 11, color: "#64748b", marginBottom: 4 }}>EMAIL</div>
+                <input value={editData.email || ""} onChange={e => setEditData(p => ({ ...p, email: e.target.value }))} type="email" style={inputStyle} />
+              </div>
+              <div>
+                <div style={{ fontSize: 11, color: "#64748b", marginBottom: 4 }}>POOLS</div>
+                <select value={JSON.stringify(editData.pools || ["main"])} onChange={e => setEditData(p => ({ ...p, pools: JSON.parse(e.target.value) }))}
+                  style={{ ...inputStyle, width: m ? "100%" : "auto" }}>
+                  <option value='["main"]'>Main only</option>
+                  <option value='["main","contest"]'>Main + Contest</option>
+                  <option value='["contest"]'>Contest only</option>
+                </select>
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button onClick={handleSaveBagger} disabled={saving}
+                style={{ background: BILLS_RED, border: "none", borderRadius: 8, padding: "7px 16px", color: BILLS_WHITE, fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "'DM Sans', sans-serif" }}>
+                {saving ? "Saving..." : "Save"}
+              </button>
+              <button onClick={() => setEditingId(null)}
+                style={{ background: "rgba(255,255,255,0.06)", border: `1px solid ${BORDER}`, borderRadius: 8, padding: "7px 16px", color: "#64748b", fontSize: 12, cursor: "pointer", fontFamily: "'DM Sans', sans-serif" }}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div style={{ padding: "12px 18px", display: "flex", alignItems: "center", gap: 12 }}>
+            <Avatar bagger={b} size={32} i={i} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <div style={{ fontSize: 13, color: isInactive ? "#64748b" : BILLS_WHITE, fontWeight: 600 }}>{b.name}</div>
+                {isInactive && <span style={{ fontSize: 10, background: "rgba(100,116,139,0.2)", border: "1px solid rgba(100,116,139,0.3)", borderRadius: 20, padding: "1px 8px", color: "#64748b" }}>Inactive</span>}
+              </div>
+              <div style={{ fontSize: 11, color: "#475569" }}>{b.email}</div>
+            </div>
+            <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+              {(b.pools || []).map(p => (
+                <span key={p} style={{ fontSize: 10, background: "rgba(0,51,141,0.2)", border: `1px solid ${BORDER}`, borderRadius: 20, padding: "2px 8px", color: "#94a3b8" }}>{p}</span>
+              ))}
+            </div>
+            <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+              {/* Activate/Deactivate never deletes anything — it just
+                  flips the is_active flag, so history is always safe. */}
+              <button onClick={() => toggleBaggerActive(b)} disabled={saving}
+                style={{ background: isInactive ? "rgba(34,197,94,0.1)" : "rgba(198,12,48,0.1)", border: `1px solid ${isInactive ? "rgba(34,197,94,0.3)" : "rgba(198,12,48,0.3)"}`, borderRadius: 8, padding: "5px 12px", color: isInactive ? "#22c55e" : BILLS_RED, fontSize: 11, cursor: "pointer", fontFamily: "'DM Sans', sans-serif", fontWeight: 600 }}>
+                {isInactive ? "✓ Activate" : "Deactivate"}
+              </button>
+              <button onClick={() => { setEditingId(b.id); setEditData({ name: b.name, email: b.email, pools: b.pools || ["main"] }); }}
+                style={{ background: "rgba(0,51,141,0.2)", border: `1px solid ${BORDER}`, borderRadius: 8, padding: "5px 12px", color: "#94a3b8", fontSize: 11, cursor: "pointer", fontFamily: "'DM Sans', sans-serif" }}>
+                ✏️
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // Same idea as BaggerRow, but for contest_members (no "pools"
+  // field — contest members are only ever in Mookie's Pool).
+  function ContestRow({ member, i }) {
+    const isInactive = member.is_active === false;
+    return (
+      <div style={{ borderBottom: `1px solid rgba(0,51,141,0.06)`, background: isInactive ? "rgba(0,0,0,0.1)" : i % 2 === 0 ? "rgba(255,255,255,0.01)" : "transparent", opacity: isInactive ? 0.65 : 1 }}>
+        {editingId === member.id ? (
+          <div style={{ padding: "12px 18px", display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ display: "grid", gridTemplateColumns: m ? "1fr" : "1fr 1fr", gap: 10 }}>
+              <div>
+                <div style={{ fontSize: 11, color: "#64748b", marginBottom: 4 }}>NAME</div>
+                <input value={editData.name || ""} onChange={e => setEditData(p => ({ ...p, name: e.target.value }))} style={inputStyle} />
+              </div>
+              <div>
+                <div style={{ fontSize: 11, color: "#64748b", marginBottom: 4 }}>EMAIL</div>
+                <input value={editData.email || ""} onChange={e => setEditData(p => ({ ...p, email: e.target.value }))} type="email" style={inputStyle} />
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button onClick={handleSaveContest} disabled={saving}
+                style={{ background: BILLS_RED, border: "none", borderRadius: 8, padding: "7px 16px", color: BILLS_WHITE, fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "'DM Sans', sans-serif" }}>
+                {saving ? "Saving..." : "Save"}
+              </button>
+              <button onClick={() => setEditingId(null)}
+                style={{ background: "rgba(255,255,255,0.06)", border: `1px solid ${BORDER}`, borderRadius: 8, padding: "7px 16px", color: "#64748b", fontSize: 12, cursor: "pointer", fontFamily: "'DM Sans', sans-serif" }}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div style={{ padding: "12px 18px", display: "flex", alignItems: "center", gap: 12 }}>
+            <div style={{ width: 32, height: 32, borderRadius: "50%", background: `${COLORS[i % COLORS.length]}22`, border: `2px solid ${COLORS[i % COLORS.length]}66`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14, color: COLORS[i % COLORS.length], fontWeight: 700, flexShrink: 0 }}>
+              {member.name?.[0]}
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <div style={{ fontSize: 13, color: isInactive ? "#64748b" : BILLS_WHITE, fontWeight: 600 }}>{member.name}</div>
+                {isInactive && <span style={{ fontSize: 10, background: "rgba(100,116,139,0.2)", border: "1px solid rgba(100,116,139,0.3)", borderRadius: 20, padding: "1px 8px", color: "#64748b" }}>Inactive</span>}
+              </div>
+              <div style={{ fontSize: 11, color: "#475569" }}>{member.email || <span style={{ color: "#334155" }}>No email</span>}</div>
+            </div>
+            <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+              <button onClick={() => toggleContestActive(member)} disabled={saving}
+                style={{ background: isInactive ? "rgba(34,197,94,0.1)" : "rgba(198,12,48,0.1)", border: `1px solid ${isInactive ? "rgba(34,197,94,0.3)" : "rgba(198,12,48,0.3)"}`, borderRadius: 8, padding: "5px 12px", color: isInactive ? "#22c55e" : BILLS_RED, fontSize: 11, cursor: "pointer", fontFamily: "'DM Sans', sans-serif", fontWeight: 600 }}>
+                {isInactive ? "✓ Activate" : "Deactivate"}
+              </button>
+              <button onClick={() => { setEditingId(member.id); setEditData({ name: member.name, email: member.email || "" }); }}
+                style={{ background: "rgba(0,51,141,0.2)", border: `1px solid ${BORDER}`, borderRadius: 8, padding: "5px 12px", color: "#94a3b8", fontSize: 11, cursor: "pointer", fontFamily: "'DM Sans', sans-serif" }}>
+                ✏️
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+
+      <div style={{ background: "rgba(198,12,48,0.08)", border: "1px solid rgba(198,12,48,0.25)", borderRadius: 14, padding: "14px 20px", display: "flex", alignItems: "center", gap: 12 }}>
+        <div style={{ fontSize: 20 }}>👤</div>
+        <div>
+          <div style={{ fontSize: 13, color: BILLS_WHITE, fontWeight: 600 }}>Admin — Member Management</div>
+          <div style={{ fontSize: 11, color: "#64748b" }}>Toggle active/inactive or add new members. All history preserved in Supabase.</div>
+        </div>
+      </div>
+
+      {/* Sub-tab switcher: Baggers vs Contest members */}
+      <div style={{ display: "flex", gap: 8 }}>
+        {[
+          { id: "baggers", label: `🏌️ Baggers (${activeBaggers.length} active)` },
+          { id: "contest", label: `🏆 Contest (${activeContest.length} active)` },
+        ].map(t => (
+          <button key={t.id} onClick={() => { setTab(t.id); setEditingId(null); setShowAddForm(false); setMsg(""); }}
+            style={{ background: tab === t.id ? "rgba(198,12,48,0.15)" : "rgba(255,255,255,0.04)", border: `1px solid ${tab === t.id ? "rgba(198,12,48,0.4)" : BORDER}`, borderRadius: 10, padding: "8px 16px", color: tab === t.id ? BILLS_WHITE : "#64748b", fontSize: 13, cursor: "pointer", fontFamily: "'DM Sans', sans-serif", fontWeight: tab === t.id ? 600 : 400 }}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {msg && (
+        <div style={{ background: msg.startsWith("✅") ? "rgba(34,197,94,0.1)" : "rgba(198,12,48,0.1)", border: `1px solid ${msg.startsWith("✅") ? "rgba(34,197,94,0.3)" : "rgba(198,12,48,0.3)"}`, borderRadius: 10, padding: "10px 16px", fontSize: 13, color: msg.startsWith("✅") ? "#22c55e" : "#f87171" }}>
+          {msg}
+        </div>
+      )}
+
+      {tab === "baggers" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {/* Add new bagger */}
+          <div style={{ background: "rgba(0,51,141,0.08)", border: `1px solid ${BORDER}`, borderRadius: 14, overflow: "hidden" }}>
+            <div style={{ padding: "12px 18px", borderBottom: showAddForm ? `1px solid ${BORDER}` : "none", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <div style={{ width: 4, height: 16, background: BILLS_RED, borderRadius: 2 }} />
+                <span style={{ fontFamily: "'Playfair Display', serif", fontSize: 14, color: BILLS_WHITE }}>Add New Bagger</span>
+              </div>
+              <button onClick={() => { setShowAddForm(!showAddForm); setNewMember({ name: "", email: "", pools: '["main"]' }); }}
+                style={{ background: showAddForm ? "rgba(198,12,48,0.15)" : "rgba(255,255,255,0.06)", border: `1px solid ${showAddForm ? "rgba(198,12,48,0.4)" : BORDER}`, borderRadius: 8, padding: "5px 14px", color: showAddForm ? BILLS_RED : "#64748b", fontSize: 12, cursor: "pointer", fontFamily: "'DM Sans', sans-serif", fontWeight: 600 }}>
+                {showAddForm ? "✕ Cancel" : "+ Add Bagger"}
+              </button>
+            </div>
+            {showAddForm && (
+              <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
+                <div style={{ display: "grid", gridTemplateColumns: m ? "1fr" : "1fr 1fr auto", gap: 10, alignItems: "end" }}>
+                  <div>
+                    <div style={{ fontSize: 11, color: "#64748b", marginBottom: 4 }}>NAME</div>
+                    <input value={newMember.name} onChange={e => setNewMember(p => ({ ...p, name: e.target.value }))} placeholder="Full name" style={inputStyle} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11, color: "#64748b", marginBottom: 4 }}>EMAIL</div>
+                    <input value={newMember.email} onChange={e => setNewMember(p => ({ ...p, email: e.target.value }))} placeholder="email@example.com" type="email" style={inputStyle} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11, color: "#64748b", marginBottom: 4 }}>POOLS</div>
+                    <select value={newMember.pools} onChange={e => setNewMember(p => ({ ...p, pools: e.target.value }))}
+                      style={{ ...inputStyle, width: m ? "100%" : "auto" }}>
+                      <option value='["main"]'>Main only</option>
+                      <option value='["main","contest"]'>Main + Contest</option>
+                      <option value='["contest"]'>Contest only</option>
+                    </select>
+                  </div>
+                </div>
+                <button onClick={handleAddBagger} disabled={saving}
+                  style={{ background: BILLS_RED, border: "none", borderRadius: 10, padding: "10px 20px", color: BILLS_WHITE, fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "'DM Sans', sans-serif", alignSelf: "flex-start" }}>
+                  {saving ? "Saving..." : "⛳ Add Bagger"}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Active baggers */}
+          <div style={{ background: "rgba(0,51,141,0.08)", border: `1px solid ${BORDER}`, borderRadius: 14, overflow: "hidden" }}>
+            <div style={{ padding: "12px 18px", borderBottom: `1px solid ${BORDER}`, display: "flex", alignItems: "center", gap: 10 }}>
+              <div style={{ width: 4, height: 16, background: "#22c55e", borderRadius: 2 }} />
+              <span style={{ fontFamily: "'Playfair Display', serif", fontSize: 14, color: BILLS_WHITE }}>Active Baggers</span>
+              <span style={{ fontSize: 11, color: "#475569", marginLeft: "auto" }}>{activeBaggers.length} members</span>
+            </div>
+            {activeBaggers.map((b, i) => <BaggerRow key={b.id} b={b} i={i} />)}
+          </div>
+
+          {/* Inactive baggers — only shown if there are any */}
+          {inactiveBaggers.length > 0 && (
+            <div style={{ background: "rgba(0,51,141,0.05)", border: `1px solid rgba(0,51,141,0.15)`, borderRadius: 14, overflow: "hidden" }}>
+              <div style={{ padding: "12px 18px", borderBottom: `1px solid rgba(0,51,141,0.1)`, display: "flex", alignItems: "center", gap: 10 }}>
+                <div style={{ width: 4, height: 16, background: "#475569", borderRadius: 2 }} />
+                <span style={{ fontFamily: "'Playfair Display', serif", fontSize: 14, color: "#64748b" }}>Inactive Baggers</span>
+                <span style={{ fontSize: 11, color: "#334155", marginLeft: "auto" }}>{inactiveBaggers.length} members</span>
+              </div>
+              {inactiveBaggers.map((b, i) => <BaggerRow key={b.id} b={b} i={i} />)}
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === "contest" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {/* Add new contest member */}
+          <div style={{ background: "rgba(0,51,141,0.08)", border: `1px solid ${BORDER}`, borderRadius: 14, overflow: "hidden" }}>
+            <div style={{ padding: "12px 18px", borderBottom: showAddForm ? `1px solid ${BORDER}` : "none", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <div style={{ width: 4, height: 16, background: BILLS_RED, borderRadius: 2 }} />
+                <span style={{ fontFamily: "'Playfair Display', serif", fontSize: 14, color: BILLS_WHITE }}>Add New Contest Member</span>
+              </div>
+              <button onClick={() => { setShowAddForm(!showAddForm); setNewMember({ name: "", email: "", pools: '["main"]' }); }}
+                style={{ background: showAddForm ? "rgba(198,12,48,0.15)" : "rgba(255,255,255,0.06)", border: `1px solid ${showAddForm ? "rgba(198,12,48,0.4)" : BORDER}`, borderRadius: 8, padding: "5px 14px", color: showAddForm ? BILLS_RED : "#64748b", fontSize: 12, cursor: "pointer", fontFamily: "'DM Sans', sans-serif", fontWeight: 600 }}>
+                {showAddForm ? "✕ Cancel" : "+ Add Member"}
+              </button>
+            </div>
+            {showAddForm && (
+              <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
+                <div style={{ display: "grid", gridTemplateColumns: m ? "1fr" : "1fr 1fr", gap: 10 }}>
+                  <div>
+                    <div style={{ fontSize: 11, color: "#64748b", marginBottom: 4 }}>NAME</div>
+                    <input value={newMember.name} onChange={e => setNewMember(p => ({ ...p, name: e.target.value }))} placeholder="Full name" style={inputStyle} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 11, color: "#64748b", marginBottom: 4 }}>EMAIL (optional)</div>
+                    <input value={newMember.email} onChange={e => setNewMember(p => ({ ...p, email: e.target.value }))} placeholder="email@example.com" type="email" style={inputStyle} />
+                  </div>
+                </div>
+                <button onClick={handleAddContest} disabled={saving}
+                  style={{ background: BILLS_RED, border: "none", borderRadius: 10, padding: "10px 20px", color: BILLS_WHITE, fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "'DM Sans', sans-serif", alignSelf: "flex-start" }}>
+                  {saving ? "Saving..." : "🏆 Add Member"}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Active contest members */}
+          <div style={{ background: "rgba(0,51,141,0.08)", border: `1px solid ${BORDER}`, borderRadius: 14, overflow: "hidden" }}>
+            <div style={{ padding: "12px 18px", borderBottom: `1px solid ${BORDER}`, display: "flex", alignItems: "center", gap: 10 }}>
+              <div style={{ width: 4, height: 16, background: "#22c55e", borderRadius: 2 }} />
+              <span style={{ fontFamily: "'Playfair Display', serif", fontSize: 14, color: BILLS_WHITE }}>Active Members</span>
+              <span style={{ fontSize: 11, color: "#475569", marginLeft: "auto" }}>{activeContest.length} members</span>
+            </div>
+            {activeContest.map((member, i) => <ContestRow key={member.id} member={member} i={i} />)}
+          </div>
+
+          {/* Inactive contest members — only shown if there are any */}
+          {inactiveContest.length > 0 && (
+            <div style={{ background: "rgba(0,51,141,0.05)", border: `1px solid rgba(0,51,141,0.15)`, borderRadius: 14, overflow: "hidden" }}>
+              <div style={{ padding: "12px 18px", borderBottom: `1px solid rgba(0,51,141,0.1)`, display: "flex", alignItems: "center", gap: 10 }}>
+                <div style={{ width: 4, height: 16, background: "#475569", borderRadius: 2 }} />
+                <span style={{ fontFamily: "'Playfair Display', serif", fontSize: 14, color: "#64748b" }}>Inactive Members</span>
+                <span style={{ fontSize: 11, color: "#334155", marginLeft: "auto" }}>{inactiveContest.length} members</span>
+              </div>
+              {inactiveContest.map((member, i) => <ContestRow key={member.id} member={member} i={i} />)}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
