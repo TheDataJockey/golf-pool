@@ -29,6 +29,8 @@
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase.js";
 import { BG, BG2, BORDER, BILLS_RED, BILLS_WHITE, NAV, ADMIN_EMAIL } from "./lib/constants.js";
+import { DemoBanner, DemoSignIn } from "./demo/DemoChrome.jsx";
+import { DEMO_ADMIN_EMAIL } from "./demo/identity.js";
 import { tournamentEnd } from "./lib/scoring.js";
 
 import Avatar from "./components/Avatar.jsx";
@@ -241,13 +243,17 @@ export default function App() {
       return now >= s && now <= e;
     });
     if (current) {
-      await fetch("https://iijfldracspwgezcwhtg.supabase.co/functions/v1/get-live-positions", {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
-          "Content-Type": "application/json",
-        },
-      });
+      // Demo builds skip this call. The live leaderboard function is
+      // not part of the sample, and the demo must not hit Supabase.
+      if (import.meta.env.VITE_DEMO_MODE !== "true") {
+        await fetch("https://iijfldracspwgezcwhtg.supabase.co/functions/v1/get-live-positions", {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+            "Content-Type": "application/json",
+          },
+        });
+      }
       await fetchData();
     }
   }
@@ -269,6 +275,9 @@ export default function App() {
     setLoggedInMember(null);
     setPicks([]);
     setContestPicks([]);
+    // Switching sample accounts in the demo should not leave the
+    // visitor on an admin tab they can no longer see.
+    if (import.meta.env.VITE_DEMO_MODE === "true") setPage("dashboard");
   }
 
   // ── uploadAvatar ───────────────────────────────────────
@@ -341,12 +350,24 @@ export default function App() {
 
   // Login screen (unauthenticated)
   if (!session) return (
-    <div style={{ minHeight:"100vh", background:BG, display:"flex", alignItems:"center", justifyContent:"center", flexDirection:"column", gap:24, padding:20 }}>
+    <div style={{ minHeight:"100vh", background:BG, display:"flex", alignItems:"center", justifyContent:"center", flexDirection:"column", gap:24, padding: import.meta.env.VITE_DEMO_MODE === "true" ? "54px 20px 20px" : 20 }}>
+      <DemoBanner />
       <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400&display=swap" rel="stylesheet" />
       <img src="/Baggers_Logo.png" alt="Baggers Golf Pool" style={{ width: isMobile ? 140 : 180 }} />
       <div style={{ width:"100%", maxWidth:360, background:"rgba(0,51,141,0.15)", border:`1px solid ${BORDER}`, borderRadius:20, padding: isMobile ? 24 : 40 }}>
         <div style={{ fontFamily:"'Playfair Display', serif", fontSize:22, color:BILLS_WHITE, marginBottom:4, textAlign:"center" }}>Welcome Back</div>
-        <div style={{ fontSize:13, color:"#64748b", marginBottom:28, textAlign:"center" }}>Sign in to access the pool</div>
+        <div style={{ fontSize:13, color:"#64748b", marginBottom:28, textAlign:"center" }}>{import.meta.env.VITE_DEMO_MODE === "true" ? "Sample pool — pick who to view as" : "Sign in to access the pool"}</div>
+        {import.meta.env.VITE_DEMO_MODE === "true" ? (
+          <DemoSignIn
+            authError={authError}
+            onEnter={async (nextEmail) => {
+              setAuthError("");
+              const { error } = await supabase.auth.signInWithPassword({ email: nextEmail, password: "demo" });
+              if (error) setAuthError(error.message);
+            }}
+          />
+        ) : (
+        <>
         {authError && <div style={{ background:"rgba(198,12,48,0.1)", border:"1px solid rgba(198,12,48,0.3)", borderRadius:8, padding:"10px 14px", color:"#f87171", fontSize:13, marginBottom:16 }}>{authError}</div>}
         <form onSubmit={handleLogin} style={{ display:"flex", flexDirection:"column", gap:12 }}>
           <input value={email} onChange={e => setEmail(e.target.value)} placeholder="Email" type="email" required
@@ -375,6 +396,8 @@ export default function App() {
             Forgot Password?
           </button>
         </div>
+        </>
+        )}
       </div>
     </div>
   );
@@ -394,13 +417,17 @@ export default function App() {
     .sort((a, b) => a - b);
 
   const m = isMobile; // shorthand used throughout the JSX below
+  // Demo mode treats the sample admin as the admin. A normal build
+  // keeps comparing against ADMIN_EMAIL exactly as before.
+  const adminEmail = import.meta.env.VITE_DEMO_MODE === "true" ? DEMO_ADMIN_EMAIL : ADMIN_EMAIL;
+  const demoOffset = import.meta.env.VITE_DEMO_MODE === "true" ? 34 : 0;
 
   // Which nav tabs the logged-in person can see: filtered by which
   // pool(s) they belong to, and admin tabs hidden unless it's Kyle.
   const visibleNav = NAV.filter(item => {
     const userPools = loggedInBagger?.pools || loggedInMember?.pools || ["contest"];
     if (!item.pools.some(p => userPools.includes(p))) return false;
-    if (item.adminOnly && loggedInBagger?.email?.toLowerCase() !== ADMIN_EMAIL) return false;
+    if (item.adminOnly && loggedInBagger?.email?.toLowerCase() !== adminEmail) return false;
     return true;
   });
 
@@ -409,11 +436,12 @@ export default function App() {
   // ══════════════════════════════════════════════════════
   return (
     <div style={{ minHeight:"100vh", background:BG, color:BILLS_WHITE, fontFamily:"'DM Sans', sans-serif" }}>
+      <DemoBanner />
       <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400&display=swap" rel="stylesheet" />
 
       {/* ── MOBILE HEADER ── */}
       {m && (
-        <div style={{ position:"fixed", top:0, left:0, right:0, zIndex:100, background:BG2, borderBottom:`1px solid ${BORDER}` }}>
+        <div style={{ position:"fixed", top:demoOffset, left:0, right:0, zIndex:100, background:BG2, borderBottom:`1px solid ${BORDER}` }}>
           <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"10px 16px" }}>
             <img src="/Baggers_Logo.png" alt="Baggers Golf Pool" style={{ height:40 }} />
             <div style={{ display:"flex", alignItems:"center", gap:10 }}>
@@ -443,7 +471,7 @@ export default function App() {
 
       {/* ── DESKTOP SIDEBAR ── */}
       {!m && (
-        <div style={{ position:"fixed", left:0, top:0, bottom:0, width:210, background:BG2, borderRight:`1px solid ${BORDER}`, display:"flex", flexDirection:"column", padding:"24px 14px", zIndex:10, overflowY:"auto" }}>
+        <div style={{ position:"fixed", left:0, top:demoOffset, bottom:0, width:210, background:BG2, borderRight:`1px solid ${BORDER}`, display:"flex", flexDirection:"column", padding:"24px 14px", zIndex:10, overflowY:"auto" }}>
           <div style={{ marginBottom:24, paddingBottom:20, borderBottom:`1px solid ${BORDER}` }}>
             <div style={{ display:"flex", justifyContent:"center", marginBottom:16 }}>
               <img src="/Baggers_Logo.png" alt="Baggers Golf Pool" style={{ width:120 }} />
@@ -478,7 +506,7 @@ export default function App() {
       )}
 
       {/* ── MAIN CONTENT AREA ── */}
-      <div style={{ marginLeft: m ? 0 : 210, padding: m ? "100px 16px 24px" : "32px 36px" }}>
+      <div style={{ marginLeft: m ? 0 : 210, padding: m ? `${100 + demoOffset}px 16px 24px` : `${32 + demoOffset}px 36px` }}>
 
         {/* Page heading (desktop only) */}
         {!m && (
@@ -534,7 +562,7 @@ export default function App() {
             for the current or upcoming tournament.
             Only visible when logged in as kjbialek@gmail.com.
         ══════════════════════════════════════════════ */}
-        {page === "admin" && loggedInBagger?.email?.toLowerCase() === ADMIN_EMAIL && (
+        {page === "admin" && loggedInBagger?.email?.toLowerCase() === adminEmail && (
           <div style={{ display:"flex", flexDirection:"column", gap:16 }}>
 
             <div style={{ background:"rgba(198,12,48,0.08)", border:"1px solid rgba(198,12,48,0.25)", borderRadius:14, padding:"14px 20px", display:"flex", alignItems:"center", gap:12 }}>
@@ -594,7 +622,7 @@ export default function App() {
             Lets Kyle enter Mookie's Pool picks and
             tiebreakers on behalf of any contest member.
         ══════════════════════════════════════════════ */}
-        {page === "admincontest" && loggedInBagger?.email?.toLowerCase() === ADMIN_EMAIL && (
+        {page === "admincontest" && loggedInBagger?.email?.toLowerCase() === adminEmail && (
           <div style={{ display:"flex", flexDirection:"column", gap:16 }}>
 
             <div style={{ background:"rgba(198,12,48,0.08)", border:"1px solid rgba(198,12,48,0.25)", borderRadius:14, padding:"14px 20px", display:"flex", alignItems:"center", gap:12 }}>
@@ -646,7 +674,7 @@ export default function App() {
             Manage baggers (main pool) and contest members.
             Toggle active/inactive, add new members.
         ══════════════════════════════════════════════ */}
-        {page === "adminmembers" && loggedInBagger?.email?.toLowerCase() === ADMIN_EMAIL && (
+        {page === "adminmembers" && loggedInBagger?.email?.toLowerCase() === adminEmail && (
           <AdminMembersPanel
             baggers={baggers}
             contestMembers={contestMembers}

@@ -19,6 +19,8 @@
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase.js";
 import { BILLS_RED, BILLS_WHITE, BG, BORDER, ADMIN_EMAIL } from "./lib/constants.js";
+import { DemoBanner, DemoSignIn } from "./demo/DemoChrome.jsx";
+import { DEMO_ADMIN_EMAIL } from "./demo/identity.js";
 
 export default function PickSubmission() {
   // Who's picking, and for which tournament — filled in by loadData below
@@ -127,7 +129,10 @@ export default function PickSubmission() {
     start();
   }, []);
 
-  const isAdmin = sessionEmail === ADMIN_EMAIL;
+  // Demo mode treats the sample admin as the admin. A normal build
+  // keeps comparing against ADMIN_EMAIL exactly as before.
+  const adminEmail = (import.meta.env.VITE_DEMO_MODE === "true" ? DEMO_ADMIN_EMAIL : ADMIN_EMAIL).toLowerCase();
+  const isAdmin = sessionEmail === adminEmail;
   const isOwnBagger = !!(sessionEmail && bagger?.email && sessionEmail === bagger.email.toLowerCase());
   const canSubmit = isAdmin || isOwnBagger;
 
@@ -188,19 +193,22 @@ export default function PickSubmission() {
   // it runs for this render.
   if (status === "loading") return (
     <div style={{ minHeight: "100vh", background: BG, display: "flex", alignItems: "center", justifyContent: "center", color: "#64748b", fontFamily: "'DM Sans', sans-serif" }}>
+      <DemoBanner />
       Loading...
     </div>
   );
 
   if (status === "error") return (
     <div style={{ minHeight: "100vh", background: BG, display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", gap: 16, padding: 24 }}>
+      <DemoBanner />
       <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
       <img src="/Baggers_Logo.png" alt="Baggers Golf Pool" style={{ width: 140 }} />
       <div style={{ color: "#f87171", fontSize: 14, fontFamily: "'DM Sans', sans-serif" }}>Invalid link. Please use the link from your email.</div>
     </div>
   );
   return (
-    <div style={{ minHeight: "100vh", background: BG, color: BILLS_WHITE, fontFamily: "'DM Sans', sans-serif", padding: "32px 20px" }}>
+    <div style={{ minHeight: "100vh", background: BG, color: BILLS_WHITE, fontFamily: "'DM Sans', sans-serif", padding: import.meta.env.VITE_DEMO_MODE === "true" ? "66px 20px 32px" : "32px 20px" }}>
+      <DemoBanner />
       <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400&display=swap" rel="stylesheet" />
       <div style={{ maxWidth: 520, margin: "0 auto" }}>
 
@@ -306,6 +314,18 @@ export default function PickSubmission() {
                 style={{ width: "100%", background: selectedGolfer ? BILLS_RED : "rgba(255,255,255,0.06)", border: "none", borderRadius: 12, padding: "14px", color: selectedGolfer ? BILLS_WHITE : "#475569", fontFamily: "'DM Sans', sans-serif", fontSize: 15, fontWeight: 700, cursor: selectedGolfer ? "pointer" : "default", letterSpacing: "0.04em" }}>
                 {selectedGolfer ? `Submit ${selectedGolfer} →` : "Select a golfer first"}
               </button>
+            ) : import.meta.env.VITE_DEMO_MODE === "true" ? (
+              <DemoSignIn
+                authError={authError}
+                onEnter={async (nextEmail) => {
+                  setAuthError("");
+                  const { data, error } = await supabase.auth.signInWithPassword({ email: nextEmail, password: "demo" });
+                  if (error) { setAuthError(error.message); return; }
+                  setSessionEmail(data.user?.email?.toLowerCase() || null);
+                  const params = new URLSearchParams(window.location.search);
+                  await loadData(params.get("bagger"), params.get("week"));
+                }}
+              />
             ) : (
               <form onSubmit={handleLogin} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 <div style={{ fontSize: 13, color: "#94a3b8" }}>

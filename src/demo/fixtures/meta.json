@@ -1,0 +1,29 @@
+{
+  "demoNow": "2026-05-19T15:00:00.000Z",
+  "openWeekNumber": 17,
+  "openTournamentName": "THE CJ CUP Byron Nelson",
+  "memberEmail": "casey.morgan@example.com",
+  "adminEmail": "jordan.hale@example.com",
+  "memberBaggerId": "8540f520-354b-427f-a596-e6e57fc6e9c3",
+  "pickLink": "/pick?bagger=8540f520-354b-427f-a596-e6e57fc6e9c3&week=17",
+  "completedPoolWeeks": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    16
+  ],
+  "exportedOn": "2026-12-08",
+  "golfSource": "Read-only export of tournaments, tournament_results, and weekly_field. People, picks, contest picks, and posts are synthetic.",
+  "fieldNote": "field.json is the real player list for the open pool week, taken from tournament_results, with live-scoring columns left empty. weekly_field.json is the raw table export and is a different event."
+}

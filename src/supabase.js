@@ -16,7 +16,16 @@
 // ============================================================
 import { createClient } from "@supabase/supabase-js";
 
-export const supabase = createClient(
-  import.meta.env.VITE_SUPABASE_URL,
-  import.meta.env.VITE_SUPABASE_ANON_KEY
-);
+// The live client is what every normal build uses. Demo builds
+// (VITE_DEMO_MODE=true) never construct it — they use the in-memory
+// fixture client instead, so the page cannot reach the real project.
+function createLiveClient() {
+  return createClient(
+    import.meta.env.VITE_SUPABASE_URL,
+    import.meta.env.VITE_SUPABASE_ANON_KEY
+  );
+}
+
+export const supabase = import.meta.env.VITE_DEMO_MODE === "true"
+  ? (await import("./demo/demoClient.js")).createDemoClient()
+  : createLiveClient();
