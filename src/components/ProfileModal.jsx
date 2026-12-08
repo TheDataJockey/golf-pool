@@ -55,9 +55,8 @@ export default function ProfileModal({
   async function handleSave() {
     setProfileSaving(true);
     if (loggedInBagger) {
-      const { error } = await supabase.from("baggers").update({
+      const { error } = await supabase.from("profiles").update({
         username:            profileData.username,
-        email:               profileData.email,
         dob:                 profileData.dob || null,
         ghin_number:         profileData.ghin_number,
         driver:              profileData.driver,
@@ -170,13 +169,13 @@ export default function ProfileModal({
             <div style={{ fontSize:11, color:BILLS_RED, letterSpacing:"0.1em", fontWeight:600 }}>BASIC INFO</div>
             {[
               { label:"Display Name", key:"username",    placeholder:"How you appear in the app" },
-              { label:"Email Address", key:"email",       placeholder:"your@email.com" },
+              { label:"Email Address", key:"email",       placeholder:"your@email.com", readOnly: !!loggedInBagger },
               { label:"Date of Birth", key:"dob",         placeholder:"YYYY-MM-DD", type:"date" },
               { label:"GHIN Number",   key:"ghin_number", placeholder:"Your handicap index number" },
             ].map(f => (
               <div key={f.key}>
                 <div style={{ fontSize:11, color:"#64748b", marginBottom:4 }}>{f.label}</div>
-                <input type={f.type || "text"} value={profileData[f.key] || ""} onChange={e => setProfileData(prev => ({ ...prev, [f.key]: e.target.value }))} placeholder={f.placeholder}
+                <input type={f.type || "text"} value={profileData[f.key] || ""} readOnly={f.readOnly} onChange={e => setProfileData(prev => ({ ...prev, [f.key]: e.target.value }))} placeholder={f.placeholder}
                   style={{ width:"100%", background:"rgba(255,255,255,0.06)", border:`1px solid ${BORDER}`, borderRadius:8, padding:"10px 14px", color:BILLS_WHITE, fontSize:13, fontFamily:"'DM Sans', sans-serif", outline:"none", boxSizing:"border-box" }} />
               </div>
             ))}

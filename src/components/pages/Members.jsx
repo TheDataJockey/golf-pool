@@ -76,7 +76,7 @@ export default function Members({ baggers, picks, uploadingAvatar, uploadAvatar,
             </div>
             <div style={{ display:"flex", justifyContent:"space-between", padding:"8px 0" }}>
               <div style={{ fontSize:12, color:"#64748b" }}>Weeks Played</div>
-              <div style={{ fontFamily:"'DM Mono', monospace", fontSize:13, color:"#94a3b8" }}>{picks.filter(p => p.baggers?.name === name).length}</div>
+              <div style={{ fontFamily:"'DM Mono', monospace", fontSize:13, color:"#94a3b8" }}>{picks.filter(p => p.profiles?.name === name).length}</div>
             </div>
           </div>
         );

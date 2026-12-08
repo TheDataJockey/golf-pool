@@ -23,6 +23,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   DEMO_ADMIN_EMAIL,
+  DEMO_COMMISSIONER_EMAIL,
   DEMO_MEMBER_EMAIL,
   DEMO_NOW,
   DEMO_OPEN_WEEK,
@@ -89,31 +90,58 @@ for (const person of ROSTER) {
   }
 }
 
-const baggers = ROSTER.filter(p => !p.contestOnly).map(p => ({
-  id: id(`bagger:${p.key}`),
-  name: p.name,
-  email: p.email,
-  created_at: "2026-01-05T15:00:00.000Z",
-  avatar_url: p.emoji,
-  username: p.username,
-  dob: p.dob,
-  ghin_number: p.ghin,
-  driver: p.driver,
-  fairway_wood: p.fairway,
-  irons: p.irons,
-  putter: p.putter,
-  golf_ball: p.ball,
-  shirt_brands: p.shirt,
-  pant_brands: p.pant,
-  shoe_brands: p.shoe,
-  weather_gear_brands: p.weather,
-  custom_shirt: null,
-  custom_pant: null,
-  custom_shoe: null,
-  custom_weather: null,
-  pools: p.pools,
-  is_active: p.active,
-}));
+function profileFrom(person, keyPrefix = "bagger") {
+  return {
+    id: id(`${keyPrefix}:${person.key}`),
+    name: person.name,
+    email: person.email,
+    created_at: "2026-01-05T15:00:00.000Z",
+    avatar_url: person.emoji,
+    username: person.username,
+    dob: person.dob,
+    ghin_number: person.ghin,
+    driver: person.driver,
+    fairway_wood: person.fairway,
+    irons: person.irons,
+    putter: person.putter,
+    golf_ball: person.ball,
+    shirt_brands: person.shirt,
+    pant_brands: person.pant,
+    shoe_brands: person.shoe,
+    weather_gear_brands: person.weather,
+    custom_shirt: null,
+    custom_pant: null,
+    custom_shoe: null,
+    custom_weather: null,
+    pools: person.pools,
+    is_active: person.active,
+    is_platform_admin: person.role === "admin",
+    can_create_pools: person.role === "admin",
+    auth_user_id: id(`auth:${person.key}`),
+  };
+}
+
+const baggers = ROSTER.filter(p => !p.contestOnly).map(p => profileFrom(p));
+
+// Second sample pool. Riley Park runs it. Casey is in both season
+// pools so the switcher shows up. The other five are new people.
+const WEEKEND = [
+  { key: "rileypark", name: "Riley Park", email: DEMO_COMMISSIONER_EMAIL, username: "rileypark", role: "commissioner", pools: ["main"], emoji: "⛳", dob: "1987-10-08", ghin: "9001012", active: true, commissioner: true, driver: "Titleist GT3", fairway: "Titleist GT3 3-wood", irons: "Titleist T100", putter: "Scotty Cameron Newport 2", ball: "Titleist Pro V1", shirt: ["Peter Millar"], pant: ["Peter Millar"], shoe: ["FootJoy"], weather: ["Galvin Green"] },
+  { key: "noah", name: "Noah Kim", email: "noah.kim@example.com", username: "noahk", role: "member", pools: ["main"], emoji: "🎯", dob: "1992-02-14", ghin: "9001013", active: true, driver: "Callaway Paradym Ai Smoke", fairway: "Callaway Ai Smoke 3-wood", irons: "Callaway Apex Pro", putter: "Odyssey Ai-One", ball: "Callaway Chrome Tour", shirt: ["Malbon"], pant: ["Malbon"], shoe: ["Adidas"], weather: ["Sun Ice"] },
+  { key: "harper", name: "Harper Singh", email: "harper.singh@example.com", username: "harpers", role: "member", pools: ["main"], emoji: "🦅", dob: "1995-06-21", ghin: "9001014", active: true, driver: "Ping G430", fairway: "Ping G430 3-wood", irons: "Ping i230", putter: "Ping Anser", ball: "Titleist Pro V1x", shirt: ["Nike"], pant: ["Nike"], shoe: ["Nike"], weather: ["Zero Restriction"] },
+  { key: "logan", name: "Logan Reyes", email: "logan.reyes@example.com", username: "loganr", role: "member", pools: ["main"], emoji: "🔥", dob: "1989-09-03", ghin: "9001015", active: true, driver: "TaylorMade Qi10", fairway: "TaylorMade Qi10 5-wood", irons: "TaylorMade P7MC", putter: "TaylorMade Spider", ball: "TaylorMade TP5", shirt: ["Travis Mathew"], pant: ["Travis Mathew"], shoe: ["Puma"], weather: ["Peter Millar"] },
+  { key: "skyler", name: "Skyler Ward", email: "skyler.ward@example.com", username: "skylerw", role: "member", pools: ["main"], emoji: "🏆", dob: "1997-01-17", ghin: "9001016", active: true, driver: "Cobra Darkspeed", fairway: "Cobra Darkspeed 3-wood", irons: "Mizuno Pro 243", putter: "Bettinardi Studio", ball: "Srixon Z-Star", shirt: ["Greyson"], pant: ["Greyson"], shoe: ["FootJoy"], weather: ["Galvin Green"] },
+  { key: "jules", name: "Jules Romero", email: "jules.romero@example.com", username: "julesr", role: "member", pools: ["main"], emoji: "😎", dob: "1991-12-05", ghin: "9001017", active: true, driver: "Titleist TSR2", fairway: "Titleist TSR2 3-wood", irons: "Srixon ZX7", putter: "Scotty Cameron Phantom", ball: "Titleist Pro V1", shirt: ["Johnnie-O"], pant: ["Johnnie-O"], shoe: ["Ecco"], weather: ["Patagonia"] },
+];
+
+for (const person of WEEKEND) {
+  if (!person.email.endsWith("@example.com")) throw new Error(`Refusing non-example.com email for ${person.key}`);
+}
+
+const weekendProfiles = WEEKEND.map(person => profileFrom(person, "weekend"));
+const profiles = [...baggers, ...weekendProfiles];
+const POOL_BAGGERS = id("pool:baggers-sample");
+const POOL_WW = id("pool:weekend-warriors");
 
 const baggerByKey = Object.fromEntries(ROSTER.filter(p => !p.contestOnly).map(p => [p.key, baggers.find(b => b.email === p.email)]));
 
@@ -197,6 +225,7 @@ for (let i = 0; i < baggers.length; i++) {
     used.add(norm(player.player_name));
     picks.push({
       id: id(`pick:${bagger.id}:${tournament.id}`),
+      pool_id: POOL_BAGGERS,
       bagger_id: bagger.id,
       tournament_id: tournament.id,
       golfer_name: player.player_name,
@@ -217,6 +246,7 @@ for (let i = 0; i < baggers.length; i++) {
     used.add(norm(player.player_name));
     picks.push({
       id: id(`pick:${bagger.id}:${openTournament.id}`),
+      pool_id: POOL_BAGGERS,
       bagger_id: bagger.id,
       tournament_id: openTournament.id,
       golfer_name: player.player_name,
@@ -226,6 +256,55 @@ for (let i = 0; i < baggers.length; i++) {
       datagolf_name: player.datagolf_name,
     });
   }
+}
+
+const caseyProfile = baggers.find(b => b.email === DEMO_MEMBER_EMAIL);
+const wwRoster = [...weekendProfiles, caseyProfile];
+for (let i = 0; i < wwRoster.length; i++) {
+  const bagger = wwRoster[i];
+  const used = new Set();
+  for (const tournament of completed) {
+    const field = resultsByTournament.get(tournament.id) || [];
+    const player = choose(band(field, i + 5, tournament.week_number), used, `ww:${bagger.id}:${tournament.id}`)
+      || choose(field.filter(p => p.player_name), used, `ww:${bagger.id}:${tournament.id}:fallback`);
+    if (!player) throw new Error(`No Weekend Warriors golfer for ${bagger.name} week ${tournament.week_number}`);
+    used.add(norm(player.player_name));
+    picks.push({
+      id: id(`pick:ww:${bagger.id}:${tournament.id}`),
+      pool_id: POOL_WW,
+      bagger_id: bagger.id,
+      tournament_id: tournament.id,
+      golfer_name: player.player_name,
+      earnings: Number(player.earnings || 0),
+      submitted_at: submittedAt(tournament),
+      finish_position: player.finish_position,
+      datagolf_name: player.datagolf_name,
+    });
+  }
+  if (bagger.email === DEMO_MEMBER_EMAIL) continue;
+  const field = resultsByTournament.get(openTournament.id) || [];
+  const player = choose(field.filter(p => p.player_name), used, `ww:${bagger.id}:${openTournament.id}:open`);
+  if (!player) throw new Error(`No open-week golfer for ${bagger.name}`);
+  picks.push({
+    id: id(`pick:ww:${bagger.id}:${openTournament.id}`),
+    pool_id: POOL_WW,
+    bagger_id: bagger.id,
+    tournament_id: openTournament.id,
+    golfer_name: player.player_name,
+    earnings: 0,
+    submitted_at: submittedAt(openTournament),
+    finish_position: null,
+    datagolf_name: player.datagolf_name,
+  });
+}
+
+function seasonTotal(poolId, profileId) {
+  return picks
+    .filter(pick => pick.pool_id === poolId && pick.bagger_id === profileId)
+    .reduce((sum, pick) => sum + Number(pick.earnings || 0), 0);
+}
+if (seasonTotal(POOL_BAGGERS, caseyProfile.id) === seasonTotal(POOL_WW, caseyProfile.id)) {
+  throw new Error("Casey should have different standings in the two sample pools");
 }
 
 const contestPicks = [];
@@ -335,6 +414,7 @@ const openField = (resultsByTournament.get(openTournament.id) || [])
 const posts = [
   {
     id: id("post:1"),
+    pool_id: POOL_BAGGERS,
     bagger_name: "Riley Chen",
     content: "PGA Championship week was a rollercoaster. Who is jumping into the CJ Cup?",
     category: "banter",
@@ -344,6 +424,7 @@ const posts = [
   },
   {
     id: id("post:2"),
+    pool_id: POOL_BAGGERS,
     bagger_name: "Sam Okonkwo",
     content: "Picks are open for THE CJ CUP Byron Nelson. Don't wait until Thursday morning.",
     category: "announcement",
@@ -353,6 +434,7 @@ const posts = [
   },
   {
     id: id("post:3"),
+    pool_id: POOL_BAGGERS,
     bagger_name: "Quinn Patel",
     content: "Still sitting on one golfer I haven't used yet. @Casey Morgan any leans?",
     category: "pick",
@@ -362,6 +444,7 @@ const posts = [
   },
   {
     id: id("post:4"),
+    pool_id: POOL_BAGGERS,
     bagger_name: "Avery Brooks",
     content: "Season leaderboard is tighter than it looks. One hot week changes everything.",
     category: "banter",
@@ -371,6 +454,7 @@ const posts = [
   },
   {
     id: id("post:5"),
+    pool_id: POOL_BAGGERS,
     bagger_name: "Morgan Ellis",
     content: "Mookie's Pool tiebreakers are going to matter if the top of the board stays bunched.",
     category: "pick",
@@ -378,7 +462,109 @@ const posts = [
     created_at: "2026-05-19T14:22:00.000Z",
     image_url: null,
   },
+  {
+    id: id("post:ww1"),
+    pool_id: POOL_WW,
+    bagger_name: "Riley Park",
+    content: "Weekend Warriors is live. Different picks, same golf. Don't copy the other pool.",
+    category: "announcement",
+    reactions: { "⛳": 2 },
+    created_at: "2026-05-18T16:00:00.000Z",
+    image_url: null,
+  },
+  {
+    id: id("post:ww2"),
+    pool_id: POOL_WW,
+    bagger_name: "Noah Kim",
+    content: "Casey, your Baggers pick is not your pick here. We already used that golfer.",
+    category: "banter",
+    reactions: { "😂": 1 },
+    created_at: "2026-05-19T12:10:00.000Z",
+    image_url: null,
+  },
 ];
+
+const jordan = baggers.find(b => b.email === DEMO_ADMIN_EMAIL);
+const rileyPark = weekendProfiles.find(b => b.email === DEMO_COMMISSIONER_EMAIL);
+function inviteCode(seed) {
+  return createHash("sha256").update(seed).digest("hex").slice(0, 16);
+}
+const pools = [
+  {
+    id: POOL_BAGGERS,
+    name: "Baggers (sample)",
+    slug: "baggers-sample",
+    season: 2026,
+    pool_type: "season",
+    status: "active",
+    owner_id: jordan.id,
+    invite_code: inviteCode("baggers-sample"),
+    invite_enabled: true,
+    invite_expires_at: null,
+    settings: {},
+    created_at: "2026-01-05T15:00:00.000Z",
+    archived_at: null,
+  },
+  {
+    id: POOL_WW,
+    name: "Weekend Warriors 2026",
+    slug: "weekend-warriors",
+    season: 2026,
+    pool_type: "season",
+    status: "active",
+    owner_id: rileyPark.id,
+    invite_code: inviteCode("weekend-warriors"),
+    invite_enabled: true,
+    invite_expires_at: null,
+    settings: {},
+    created_at: "2026-02-01T15:00:00.000Z",
+    archived_at: null,
+  },
+];
+
+const poolMemberships = [
+  ...baggers.map(person => ({
+    pool_id: POOL_BAGGERS,
+    profile_id: person.id,
+    role: person.is_platform_admin ? "commissioner" : "member",
+    status: person.is_active === false ? "inactive" : "active",
+    invited_by: null,
+    joined_at: "2026-01-05T15:00:00.000Z",
+    created_at: "2026-01-05T15:00:00.000Z",
+  })),
+  ...weekendProfiles.map(person => ({
+    pool_id: POOL_WW,
+    profile_id: person.id,
+    role: person.email === DEMO_COMMISSIONER_EMAIL ? "commissioner" : "member",
+    status: "active",
+    invited_by: rileyPark.id,
+    joined_at: "2026-02-01T15:00:00.000Z",
+    created_at: "2026-02-01T15:00:00.000Z",
+  })),
+  {
+    pool_id: POOL_WW,
+    profile_id: caseyProfile.id,
+    role: "member",
+    status: "active",
+    invited_by: rileyPark.id,
+    joined_at: "2026-02-02T15:00:00.000Z",
+    created_at: "2026-02-02T15:00:00.000Z",
+  },
+];
+
+const poolTournaments = [];
+for (const poolId of [POOL_BAGGERS, POOL_WW]) {
+  for (const tournament of tournaments) {
+    poolTournaments.push({
+      pool_id: poolId,
+      tournament_id: tournament.id,
+      counts: tournament.is_pool_event !== false,
+      picks_locked: false,
+      pick_deadline: null,
+      note: null,
+    });
+  }
+}
 
 const casey = baggers.find(b => b.email === DEMO_MEMBER_EMAIL);
 const meta = {
@@ -388,14 +574,23 @@ const meta = {
   memberEmail: DEMO_MEMBER_EMAIL,
   adminEmail: DEMO_ADMIN_EMAIL,
   memberBaggerId: casey.id,
-  pickLink: `/pick?bagger=${casey.id}&week=${DEMO_OPEN_WEEK}`,
+  pickLink: `/pick?bagger=${casey.id}&week=${DEMO_OPEN_WEEK}&pool=baggers-sample`,
+  pools: [
+    { name: "Baggers (sample)", slug: "baggers-sample" },
+    { name: "Weekend Warriors 2026", slug: "weekend-warriors" },
+  ],
+  commissionerEmail: DEMO_COMMISSIONER_EMAIL,
   completedPoolWeeks: completed.map(t => t.week_number),
   exportedOn: "2026-12-08",
   golfSource: "Read-only export of tournaments, tournament_results, and weekly_field. People, picks, contest picks, and posts are synthetic.",
   fieldNote: "field.json is the real player list for the open pool week, taken from tournament_results, with live-scoring columns left empty. weekly_field.json is the raw table export and is a different event.",
 };
 
-fs.writeFileSync(path.join(dir, "baggers.json"), JSON.stringify(baggers));
+fs.writeFileSync(path.join(dir, "profiles.json"), JSON.stringify(profiles));
+fs.writeFileSync(path.join(dir, "pools.json"), JSON.stringify(pools));
+fs.writeFileSync(path.join(dir, "pool_memberships.json"), JSON.stringify(poolMemberships));
+fs.writeFileSync(path.join(dir, "pool_tournaments.json"), JSON.stringify(poolTournaments));
+fs.rmSync(path.join(dir, "baggers.json"), { force: true });
 fs.writeFileSync(path.join(dir, "contest_members.json"), JSON.stringify(contestMembers));
 fs.writeFileSync(path.join(dir, "picks.json"), JSON.stringify(picks));
 fs.writeFileSync(path.join(dir, "contest_picks.json"), JSON.stringify(contestPicks));
@@ -404,7 +599,7 @@ fs.writeFileSync(path.join(dir, "field.json"), JSON.stringify(openField));
 fs.writeFileSync(path.join(dir, "meta.json"), JSON.stringify(meta, null, 2) + "\n");
 
 console.log(JSON.stringify({
-  baggers: baggers.length,
+  profiles: profiles.length,
   contestMembers: contestMembers.length,
   picks: picks.length,
   contestPicks: contestPicks.length,

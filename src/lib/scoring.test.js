@@ -186,16 +186,26 @@ describe("computeMemberStandings", () => {
 });
 
 describe("computeSeasonTotals", () => {
-  it("adds up each bagger's earnings across all weeks", () => {
+  it("adds up each profile's earnings across all weeks", () => {
     const baggers = [{ name: "Alice" }, { name: "Bob" }];
     const picks = [
-      { baggers: { name: "Alice" }, earnings: 100 },
-      { baggers: { name: "Alice" }, earnings: 50 },
-      { baggers: { name: "Bob" }, earnings: 200 },
+      { profiles: { name: "Alice" }, earnings: 100 },
+      { profiles: { name: "Alice" }, earnings: 50 },
+      { profiles: { name: "Bob" }, earnings: 200 },
     ];
     const { totals, sorted } = computeSeasonTotals(baggers, picks);
     expect(totals).toEqual({ Alice: 150, Bob: 200 });
     expect(sorted).toEqual([["Bob", 200], ["Alice", 150]]); // highest total first
+  });
+
+  it("leaves out an event that does not count in this pool", () => {
+    const baggers = [{ name: "Alice" }];
+    const picks = [
+      { profiles: { name: "Alice" }, earnings: 100, tournaments: { counts: true } },
+      { profiles: { name: "Alice" }, earnings: 40, counts: false },
+    ];
+    const { totals } = computeSeasonTotals(baggers, picks);
+    expect(totals.Alice).toBe(100);
   });
 
   it("gives a bagger with no picks yet a total of 0", () => {

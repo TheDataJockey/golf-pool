@@ -37,10 +37,11 @@ export default function Schedule({ tournaments, picks, m }) {
         const isUpcoming = startDate && startDate > today;
         const hasPicks   = picks.some(p => p.tournaments?.week_number === t.week_number);
         const prevWinner = PREVIOUS_WINNERS[t.name] || "—";
+        const skippedPool = t.counts === false;
 
         return m ? (
           // Mobile: compact card
-          <div key={t.id} style={{ background: isCurrent ? "rgba(198,12,48,0.06)" : "rgba(0,51,141,0.05)", border:`1px solid ${isCurrent ? "rgba(198,12,48,0.25)" : BORDER}`, borderRadius:12, padding:"12px 16px" }}>
+          <div key={t.id} style={{ background: isCurrent ? "rgba(198,12,48,0.06)" : "rgba(0,51,141,0.05)", border:`1px solid ${isCurrent ? "rgba(198,12,48,0.25)" : BORDER}`, borderRadius:12, padding:"12px 16px", opacity: skippedPool ? 0.45 : 1 }}>
             <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:6 }}>
               <div style={{ flex:1 }}>
                 <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:3 }}>
@@ -51,6 +52,7 @@ export default function Schedule({ tournaments, picks, m }) {
                   {isUpcoming  && <span style={{ fontSize:10, color:"#475569" }}>Upcoming</span>}
                 </div>
                 <div style={{ fontSize:13, color:BILLS_WHITE, fontWeight:500 }}>{t.name}</div>
+                {skippedPool && <div style={{ fontSize:11, color:"#64748b", marginTop:2 }}>doesn't count in this pool</div>}
                 <div style={{ fontSize:11, color:"#475569", marginTop:2 }}>
                   {startDate ? startDate.toLocaleDateString("en-US", { month:"short", day:"numeric" }) : "TBD"} – {endDate ? endDate.toLocaleDateString("en-US", { month:"short", day:"numeric" }) : "TBD"}
                 </div>
@@ -63,11 +65,11 @@ export default function Schedule({ tournaments, picks, m }) {
           </div>
         ) : (
           // Desktop: full grid row
-          <div key={t.id} style={{ display:"grid", gridTemplateColumns:"48px 1fr 120px 90px 150px 100px", gap:16, padding:"14px 20px", background: isCurrent ? "rgba(198,12,48,0.06)" : "rgba(0,51,141,0.05)", border:`1px solid ${isCurrent ? "rgba(198,12,48,0.25)" : BORDER}`, borderRadius:12, alignItems:"center" }}>
+          <div key={t.id} style={{ display:"grid", gridTemplateColumns:"48px 1fr 120px 90px 150px 100px", gap:16, padding:"14px 20px", background: isCurrent ? "rgba(198,12,48,0.06)" : "rgba(0,51,141,0.05)", border:`1px solid ${isCurrent ? "rgba(198,12,48,0.25)" : BORDER}`, borderRadius:12, alignItems:"center", opacity: skippedPool ? 0.45 : 1 }}>
             <div style={{ width:36, height:36, borderRadius:8, background: isCompleted && hasPicks ? "rgba(198,12,48,0.15)" : isCurrent ? "rgba(198,12,48,0.2)" : "rgba(0,51,141,0.15)", border:`1px solid ${(isCompleted && hasPicks) || isCurrent ? "rgba(198,12,48,0.3)" : BORDER}`, display:"flex", alignItems:"center", justifyContent:"center", fontFamily:"'DM Mono', monospace", fontSize:13, fontWeight:600, color:(isCompleted && hasPicks) || isCurrent ? BILLS_RED : "#475569" }}>{t.week_number}</div>
             <div>
               <div style={{ fontSize:13, color:BILLS_WHITE, fontWeight:500, marginBottom:2 }}>{t.name}</div>
-              <div style={{ fontSize:11, color:"#475569" }}>{t.course}</div>
+              <div style={{ fontSize:11, color:"#475569" }}>{skippedPool ? "doesn't count in this pool" : t.course}</div>
             </div>
             <div style={{ fontFamily:"'DM Mono', monospace", fontSize:11, color:"#64748b" }}>
               {startDate ? startDate.toLocaleDateString("en-US", { month:"short", day:"numeric" }) : "TBD"} – {endDate ? endDate.toLocaleDateString("en-US", { month:"short", day:"numeric" }) : "TBD"}

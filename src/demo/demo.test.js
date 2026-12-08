@@ -10,11 +10,12 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ADMIN_EMAIL } from "../lib/constants.js";
 import { computeSeasonTotals } from "../lib/scoring.js";
+import { canManagePool, showPoolSwitcher } from "../lib/pools.js";
 import { createDemoClient } from "./demoClient.js";
 import {
   DEMO_ADMIN_EMAIL,
+  DEMO_COMMISSIONER_EMAIL,
   DEMO_MEMBER_EMAIL,
   DEMO_NOW,
   DEMO_OPEN_WEEK,
@@ -26,13 +27,18 @@ import tournaments from "./fixtures/tournaments.json";
 import results from "./fixtures/tournament_results.json";
 import weeklyField from "./fixtures/weekly_field.json";
 import field from "./fixtures/field.json";
-import baggers from "./fixtures/baggers.json";
+import profiles from "./fixtures/profiles.json";
+import pools from "./fixtures/pools.json";
+import memberships from "./fixtures/pool_memberships.json";
 import contestMembers from "./fixtures/contest_members.json";
 import picks from "./fixtures/picks.json";
 import contestPicks from "./fixtures/contest_picks.json";
 import posts from "./fixtures/posts.json";
 
+const REAL_ADMIN_EMAIL = "kjbialek@gmail.com";
 const fixtureDir = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
+const samplePool = pools.find(pool => pool.slug === "baggers-sample");
+const weekendPool = pools.find(pool => pool.slug === "weekend-warriors");
 
 function norm(value) {
   return (value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -40,38 +46,43 @@ function norm(value) {
 
 describe("demo fixtures", () => {
   it("uses example.com addresses and never the real admin email", () => {
-    const people = [...baggers, ...contestMembers, ...posts];
+    const people = [...profiles, ...contestMembers, ...posts];
     const blob = JSON.stringify(people);
-    expect(blob.includes(ADMIN_EMAIL)).toBe(false);
+    expect(blob.includes(REAL_ADMIN_EMAIL)).toBe(false);
     expect(blob.toLowerCase().includes("@gmail.")).toBe(false);
     expect(blob.toLowerCase().includes("supabase.co")).toBe(false);
-    for (const person of [...baggers, ...contestMembers]) {
+    for (const person of [...profiles, ...contestMembers]) {
       expect(person.email.endsWith("@example.com")).toBe(true);
       expect(person.ghin_number.startsWith("9001")).toBe(true);
     }
     for (const file of readdirSync(fixtureDir)) {
       const text = readFileSync(join(fixtureDir, file), "utf8").toLowerCase();
-      expect(text.includes(ADMIN_EMAIL.toLowerCase())).toBe(false);
+      expect(text.includes(REAL_ADMIN_EMAIL.toLowerCase())).toBe(false);
       expect(text.includes("@gmail.")).toBe(false);
     }
   });
 
   it("keeps the demo member in both pools and the admin off the production address", () => {
-    const member = baggers.find(b => b.email === DEMO_MEMBER_EMAIL);
-    const admin = baggers.find(b => b.email === DEMO_ADMIN_EMAIL);
+    const member = profiles.find(b => b.email === DEMO_MEMBER_EMAIL);
+    const admin = profiles.find(b => b.email === DEMO_ADMIN_EMAIL);
+    const commissioner = profiles.find(b => b.email === DEMO_COMMISSIONER_EMAIL);
     expect(member.pools).toEqual(["main", "contest"]);
     expect(member.is_active).toBe(true);
     expect(admin.pools).toContain("main");
-    expect(DEMO_ADMIN_EMAIL).not.toBe(ADMIN_EMAIL);
+    expect(admin.is_platform_admin).toBe(true);
+    expect(commissioner.is_platform_admin).toBe(false);
+    const seasonPools = memberships.filter(row => row.profile_id === member.id && row.status === "active");
+    expect(seasonPools).toHaveLength(2);
+    expect(DEMO_ADMIN_EMAIL).not.toBe(REAL_ADMIN_EMAIL);
     expect(contestMembers.some(m => m.email === DEMO_MEMBER_EMAIL)).toBe(true);
     expect(meta.memberBaggerId).toBe(member.id);
-    expect(meta.pickLink).toBe(`/pick?bagger=${member.id}&week=${DEMO_OPEN_WEEK}`);
+    expect(meta.pickLink).toBe(`/pick?bagger=${member.id}&week=${DEMO_OPEN_WEEK}&pool=baggers-sample`);
   });
 
   it("gives the demo member a full completed-week history and an open week to pick", () => {
-    const member = baggers.find(b => b.email === DEMO_MEMBER_EMAIL);
+    const member = profiles.find(b => b.email === DEMO_MEMBER_EMAIL);
     const contest = contestMembers.find(m => m.email === DEMO_MEMBER_EMAIL);
-    const mine = picks.filter(p => p.bagger_id === member.id);
+    const mine = picks.filter(p => p.bagger_id === member.id && p.pool_id === samplePool.id);
     const byWeek = new Map(tournaments.map(t => [t.id, t]));
     const weeks = mine.map(p => byWeek.get(p.tournament_id).week_number);
     expect(weeks.slice().sort((a, b) => a - b)).toEqual(meta.completedPoolWeeks);
@@ -136,15 +147,14 @@ describe("demo client", () => {
     const client = createDemoClient();
     const { data, error } = await client
       .from("picks")
-      .select("*, baggers(name, avatar_url), tournaments(week_number, name)");
+      .select("*, profiles(name, avatar_url), tournaments(week_number, name)")
+      .eq("pool_id", samplePool.id);
     expect(error).toBeNull();
-    const mine = data.filter(row => row.baggers.name === "Casey Morgan");
+    const mine = data.filter(row => row.profiles.name === "Casey Morgan");
     expect(mine.length).toBe(meta.completedPoolWeeks.length);
     expect(mine[0].tournaments.week_number).toBeTypeOf("number");
-    const { sorted } = computeSeasonTotals(
-      baggers,
-      data,
-    );
+    const members = profiles.filter(person => memberships.some(row => row.pool_id === samplePool.id && row.profile_id === person.id));
+    const { sorted } = computeSeasonTotals(members, data);
     expect(sorted[0][1]).toBeGreaterThan(0);
   });
 
@@ -178,22 +188,24 @@ describe("demo client", () => {
     try {
       const client = createDemoClient();
       await client.auth.signInWithPassword({ email: DEMO_MEMBER_EMAIL, password: "demo" });
-      const member = baggers.find(b => b.email === DEMO_MEMBER_EMAIL);
+      const member = profiles.find(b => b.email === DEMO_MEMBER_EMAIL);
       const open = tournaments.find(t => t.week_number === DEMO_OPEN_WEEK);
       const first = await client.from("picks").upsert({
+        pool_id: samplePool.id,
         bagger_id: member.id,
         tournament_id: open.id,
         golfer_name: "Wyndham Clark",
         earnings: 5000,
         finish_position: 1,
-      }, { onConflict: "bagger_id,tournament_id" });
+      }, { onConflict: "pool_id,bagger_id,tournament_id" });
       expect(first.error).toBeNull();
       await client.from("picks").upsert({
+        pool_id: samplePool.id,
         bagger_id: member.id,
         tournament_id: open.id,
         golfer_name: "Scottie Scheffler",
         earnings: 9000,
-      }, { onConflict: "bagger_id,tournament_id" });
+      }, { onConflict: "pool_id,bagger_id,tournament_id" });
       const { data } = await client.from("picks").select("*").eq("bagger_id", member.id).eq("tournament_id", open.id);
       expect(data).toHaveLength(1);
       expect(data[0].golfer_name).toBe("Scottie Scheffler");
@@ -208,7 +220,7 @@ describe("demo client", () => {
     }
   });
 
-  it("returns updated rows from update().select() and signs in only the two sample people", async () => {
+  it("returns updated rows from update().select() and signs in the sample people", async () => {
     const client = createDemoClient();
     await client.auth.signInWithPassword({ email: DEMO_MEMBER_EMAIL, password: "demo" });
     const open = tournaments.find(t => t.week_number === DEMO_OPEN_WEEK);
@@ -232,18 +244,21 @@ describe("demo client", () => {
     await client.auth.signOut();
     const admin = await client.auth.signInWithPassword({ email: DEMO_ADMIN_EMAIL, password: "demo" });
     expect(admin.data.session.user.email).toBe(DEMO_ADMIN_EMAIL);
+    await client.auth.signOut();
+    const commissioner = await client.auth.signInWithPassword({ email: DEMO_COMMISSIONER_EMAIL, password: "demo" });
+    expect(commissioner.data.session.user.email).toBe(DEMO_COMMISSIONER_EMAIL);
     const reset = await client.auth.resetPasswordForEmail(DEMO_MEMBER_EMAIL);
     expect(reset.error.message).toMatch(/does not send email/);
   });
 
   it("hides private columns on the safe views except for the viewer and the admin", async () => {
     const client = createDemoClient();
-    const hidden = await client.from("baggers_safe").select("*");
+    const hidden = await client.from("profiles_safe").select("*");
     expect(hidden.data.every(row => row.email == null && row.dob == null && row.ghin_number == null && row.driver == null)).toBe(true);
     expect(hidden.data.every(row => row.name && row.id)).toBe(true);
 
     await client.auth.signInWithPassword({ email: DEMO_MEMBER_EMAIL, password: "demo" });
-    const asMember = await client.from("baggers_safe").select("*");
+    const asMember = await client.from("profiles_safe").select("*");
     const mine = asMember.data.find(row => row.name === "Casey Morgan");
     const other = asMember.data.find(row => row.name === "Riley Chen");
     expect(mine.email).toBe(DEMO_MEMBER_EMAIL);
@@ -253,7 +268,7 @@ describe("demo client", () => {
     expect(other.ghin_number).toBeNull();
     expect(other.driver).toBeNull();
 
-    const lookup = await client.from("baggers_safe").select("id, name, email").eq("email", DEMO_MEMBER_EMAIL).single();
+    const lookup = await client.from("profiles_safe").select("id, name, email").eq("email", DEMO_MEMBER_EMAIL).single();
     expect(lookup.error).toBeNull();
     expect(lookup.data.name).toBe("Casey Morgan");
     const missed = await client.from("contest_members_safe").select("*").eq("email", "riley.chen@example.com");
@@ -261,7 +276,7 @@ describe("demo client", () => {
 
     await client.auth.signOut();
     await client.auth.signInWithPassword({ email: DEMO_ADMIN_EMAIL, password: "demo" });
-    const asAdmin = await client.from("baggers_safe").select("email");
+    const asAdmin = await client.from("profiles_safe").select("email");
     expect(asAdmin.data.every(row => row.email?.endsWith("@example.com"))).toBe(true);
     const contest = await client.from("contest_members_safe").select("*");
     expect(contest.data.find(row => row.name === "Parker Walsh").email).toBe("parker.walsh@example.com");
@@ -274,28 +289,86 @@ describe("demo client", () => {
     try {
       const client = createDemoClient();
       await client.auth.signInWithPassword({ email: DEMO_MEMBER_EMAIL, password: "demo" });
-      const member = baggers.find(b => b.email === DEMO_MEMBER_EMAIL);
+      const member = profiles.find(b => b.email === DEMO_MEMBER_EMAIL);
       const closed = tournaments.find(t => t.week_number === 1);
       const closedWrite = await client.from("picks").upsert({
+        pool_id: samplePool.id,
         bagger_id: member.id,
         tournament_id: closed.id,
         golfer_name: "Someone Else",
         earnings: 0,
-      }, { onConflict: "bagger_id,tournament_id" });
+      }, { onConflict: "pool_id,bagger_id,tournament_id" });
       expect(closedWrite.error?.message).toMatch(/closed/);
 
       await client.auth.signOut();
       await client.auth.signInWithPassword({ email: DEMO_ADMIN_EMAIL, password: "demo" });
       const adminWrite = await client.from("picks").upsert({
+        pool_id: samplePool.id,
         bagger_id: member.id,
         tournament_id: closed.id,
         golfer_name: "Wyndham Clark",
         earnings: 10,
-      }, { onConflict: "bagger_id,tournament_id" });
+      }, { onConflict: "pool_id,bagger_id,tournament_id" });
       expect(adminWrite.error).toBeNull();
     } finally {
       globalThis.Date = RealDate;
     }
+  });
+
+  it("gives Casey two pools with different standings, and keeps a pick in one pool", async () => {
+    const RealDate = Date;
+    installDemoClock(DEMO_NOW);
+    try {
+      const client = createDemoClient();
+      await client.auth.signInWithPassword({ email: DEMO_MEMBER_EMAIL, password: "demo" });
+      const { data: mine } = await client.from("v_my_pools").select("*");
+      expect(showPoolSwitcher(mine)).toBe(true);
+      expect(mine.map(pool => pool.slug).sort()).toEqual(["baggers-sample", "weekend-warriors"]);
+
+      const sample = await client.from("picks").select("*, profiles(name)").eq("pool_id", samplePool.id);
+      const weekend = await client.from("picks").select("*, profiles(name)").eq("pool_id", weekendPool.id);
+      const sampleMembers = profiles.filter(person => memberships.some(row => row.pool_id === samplePool.id && row.profile_id === person.id && row.status === "active"));
+      const weekendMembers = profiles.filter(person => memberships.some(row => row.pool_id === weekendPool.id && row.profile_id === person.id && row.status === "active"));
+      const sampleTotal = computeSeasonTotals(sampleMembers, sample.data).totals["Casey Morgan"];
+      const weekendTotal = computeSeasonTotals(weekendMembers, weekend.data).totals["Casey Morgan"];
+      expect(sampleTotal).not.toBe(weekendTotal);
+
+      const member = profiles.find(person => person.email === DEMO_MEMBER_EMAIL);
+      const open = tournaments.find(t => t.week_number === DEMO_OPEN_WEEK);
+      const before = await client.from("picks").select("*").eq("pool_id", samplePool.id).eq("bagger_id", member.id).eq("tournament_id", open.id);
+      await client.from("picks").upsert({
+        pool_id: weekendPool.id,
+        bagger_id: member.id,
+        tournament_id: open.id,
+        golfer_name: "Scottie Scheffler",
+        earnings: 0,
+      }, { onConflict: "pool_id,bagger_id,tournament_id" });
+      const after = await client.from("picks").select("*").eq("pool_id", samplePool.id).eq("bagger_id", member.id).eq("tournament_id", open.id);
+      expect(after.data).toEqual(before.data);
+    } finally {
+      globalThis.Date = RealDate;
+    }
+  });
+
+  it("lets Riley manage Weekend Warriors only, and hides the other pool's picks", async () => {
+    const client = createDemoClient();
+    await client.auth.signInWithPassword({ email: DEMO_COMMISSIONER_EMAIL, password: "demo" });
+    const { data: mine } = await client.from("v_my_pools").select("*");
+    const warriors = mine.find(pool => pool.slug === "weekend-warriors");
+    const baggersPool = mine.find(pool => pool.slug === "baggers-sample");
+    expect(baggersPool).toBeUndefined();
+    const profile = { is_platform_admin: false };
+    expect(canManagePool(profile, warriors)).toBe(true);
+    const denied = await client.rpc("pool_set_member", { p_pool: samplePool.id, p_profile: profiles[0].id, p_status: "inactive" });
+    expect(denied.error.message).toMatch(/commissioners only/);
+    const allowed = await client.rpc("pool_set_member", {
+      p_pool: weekendPool.id,
+      p_profile: memberships.find(row => row.pool_id === weekendPool.id && row.role === "member").profile_id,
+      p_status: "inactive",
+    });
+    expect(allowed.error).toBeNull();
+    const other = await client.from("picks").select("*").eq("pool_id", samplePool.id);
+    expect(other.data).toEqual([]);
   });
 
   it("does not call the network for a blocked host", () => {
