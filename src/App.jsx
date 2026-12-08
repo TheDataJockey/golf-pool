@@ -31,12 +31,15 @@ import { supabase } from "./supabase.js";
 import { BG, BG2, BORDER, BILLS_RED, BILLS_WHITE, NAV } from "./lib/constants.js";
 import { DemoBanner, DemoSignIn } from "./demo/DemoChrome.jsx";
 import { tournamentEnd } from "./lib/scoring.js";
-import { canManagePool, membersForPool, mergePoolEvents, normalizePool, pickCurrentPool, selectPicks, selectPosts, slugFromUrl, withEventCounts } from "./lib/pools.js";
-import { clearJoinCode, POOL_STORAGE_KEY, readJoinCode } from "./lib/route.js";
+import { canManagePool, confirmJoin, membersForPool, mergePoolEvents, normalizePool, pickCurrentPool, selectPicks, selectPosts, slugFromUrl, withEventCounts } from "./lib/pools.js";
+import { clearJoinCode, POOL_STORAGE_KEY, readJoinAuto, readJoinCode } from "./lib/route.js";
+import { authErrorFromHash, nameFromUser } from "./lib/accounts.js";
 
 import Avatar from "./components/Avatar.jsx";
 import PoolSwitcher from "./components/PoolSwitcher.jsx";
 import JoinPool from "./components/JoinPool.jsx";
+import CreateAccount from "./components/CreateAccount.jsx";
+import InviteNotice from "./components/InviteNotice.jsx";
 import StartPoolSheet from "./components/StartPoolSheet.jsx";
 import ProfileModal from "./components/ProfileModal.jsx";
 import AdminPicksPanel from "./components/AdminPicksPanel.jsx";
@@ -60,7 +63,7 @@ export default function App() {
   const [email,       setEmail]       = useState("");
   const [password,    setPassword]    = useState("");
   const [newPassword, setNewPassword] = useState("");
-  const [authError,   setAuthError]   = useState("");
+  const [authError,   setAuthError]   = useState(() => authErrorFromHash(window.location.hash));
   const [showPassword,setShowPassword]= useState(false);
   const [resetMessage,setResetMessage]= useState("");
   const [loading,     setLoading]     = useState(true);
@@ -116,6 +119,11 @@ export default function App() {
   const [dataReady,   setDataReady]   = useState(false);
   const [contestOnly, setContestOnly] = useState(false);
   const [joinCode,    setJoinCode]    = useState(() => readJoinCode());
+  // "signin" or "create". People who arrive from an invite link start on create.
+  const [authMode,    setAuthMode]    = useState(() => {
+    const saved = readJoinCode();
+    return saved && saved !== "enter" ? "create" : "signin";
+  });
   const [showStart,   setShowStart]   = useState(false);
 
   // ── Responsive listener ────────────────────────────────
@@ -190,8 +198,18 @@ export default function App() {
   }, [session, currentPool?.id]);
 
   async function bootstrap() {
-    const { error: claimError } = await supabase.rpc("claim_profile", { p_name: null });
+    // The name typed at sign-up rides on the login (user_metadata.name).
+    // claim_profile only uses it when it has to create a brand-new profile.
+    const { error: claimError } = await supabase.rpc("claim_profile", { p_name: nameFromUser(session?.user) });
     if (claimError) console.error(claimError);
+
+    // Someone who just confirmed a new account from an invite joins that pool now.
+    const savedCode = readJoinCode();
+    if (!claimError && savedCode && savedCode !== "enter" && readJoinAuto()) {
+      const { error: joinError } = await confirmJoin(supabase, savedCode);
+      if (joinError) console.error(joinError);
+      else { clearJoinCode(); setJoinCode(null); }
+    }
 
     const [{ data: profileRows }, { data: poolRows }, shared] = await Promise.all([
       supabase.from("my_profile").select("*"),
@@ -365,6 +383,16 @@ export default function App() {
     if (error) setAuthError(error.message);
   }
 
+  // Sends the password-reset email (also used from the create-account screen
+  // when the email already has an account).
+  async function sendReset(address) {
+    const to = (address || "").trim();
+    if (!to) { alert("Enter your email address first then click Forgot Password."); return; }
+    const { error } = await supabase.auth.resetPasswordForEmail(to, { redirectTo: "https://baggersgolf.com/#recovery" });
+    if (error) { alert("Error sending reset email: " + error.message); }
+    else { alert(`Password reset email sent to ${to}! Check your inbox and click the link within 10 minutes.`); }
+  }
+
   // ── handleLogout ───────────────────────────────────────
   // Signs out and clears all client-side state
   async function handleLogout() {
@@ -457,9 +485,17 @@ export default function App() {
       <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400&display=swap" rel="stylesheet" />
       <img src="/Baggers_Logo.png" alt="Baggers Golf Pool" style={{ width: isMobile ? 140 : 180 }} />
       <div style={{ width:"100%", maxWidth:360, background:"rgba(0,51,141,0.15)", border:`1px solid ${BORDER}`, borderRadius:20, padding: isMobile ? 24 : 40 }}>
-        <div style={{ fontFamily:"'Playfair Display', serif", fontSize:22, color:BILLS_WHITE, marginBottom:4, textAlign:"center" }}>Welcome Back</div>
-        <div style={{ fontSize:13, color:"#64748b", marginBottom:28, textAlign:"center" }}>{import.meta.env.VITE_DEMO_MODE === "true" ? "Sample pool — pick who to view as" : "Sign in to access the pool"}</div>
-        {import.meta.env.VITE_DEMO_MODE === "true" ? (
+        <div style={{ fontFamily:"'Playfair Display', serif", fontSize:22, color:BILLS_WHITE, marginBottom:4, textAlign:"center" }}>{authMode === "create" ? "Create your account" : "Welcome Back"}</div>
+        <div style={{ fontSize:13, color:"#64748b", marginBottom:28, textAlign:"center" }}>{authMode === "create" ? "One account works for every pool you join" : import.meta.env.VITE_DEMO_MODE === "true" ? "Sample pool — pick who to view as" : "Sign in to access the pool"}</div>
+        {import.meta.env.VITE_DEMO_MODE !== "true" && <InviteNotice supabase={supabase} code={joinCode} />}
+        {authMode === "create" ? (
+          <>
+          {authError && <div style={{ background:"rgba(198,12,48,0.1)", border:"1px solid rgba(198,12,48,0.3)", borderRadius:8, padding:"10px 14px", color:"#f87171", fontSize:13, marginBottom:16 }}>{authError}</div>}
+          <CreateAccount supabase={supabase} code={joinCode} initialEmail={email}
+            onSignIn={() => { setAuthError(""); setAuthMode("signin"); }} onForgot={sendReset} />
+          </>
+        ) : import.meta.env.VITE_DEMO_MODE === "true" ? (
+          <>
           <DemoSignIn
             authError={authError}
             onEnter={async (nextEmail) => {
@@ -468,6 +504,13 @@ export default function App() {
               if (error) setAuthError(error.message);
             }}
           />
+          <div style={{ textAlign:"center", marginTop:16 }}>
+            <button onClick={() => setAuthMode("create")}
+              style={{ background:"transparent", border:"none", color:"#94a3b8", fontSize:13, cursor:"pointer", fontFamily:"'DM Sans', sans-serif", textDecoration:"underline" }}>
+              Create account
+            </button>
+          </div>
+          </>
         ) : (
         <>
         {authError && <div style={{ background:"rgba(198,12,48,0.1)", border:"1px solid rgba(198,12,48,0.3)", borderRadius:8, padding:"10px 14px", color:"#f87171", fontSize:13, marginBottom:16 }}>{authError}</div>}
@@ -485,17 +528,16 @@ export default function App() {
           <button type="submit" style={{ background:BILLS_RED, border:"none", borderRadius:10, padding:"12px", color:BILLS_WHITE, fontSize:14, fontWeight:700, cursor:"pointer", fontFamily:"'DM Sans', sans-serif", marginTop:4 }}>SIGN IN</button>
         </form>
         <div style={{ textAlign:"center", marginTop:12, fontSize:12, color:"#475569" }}>
-          First time logging in? Enter your email above and click Forgot Password to set your password.
+          Already a member but no password yet? Enter your email above and click Forgot Password.
         </div>
-        <div style={{ textAlign:"center", marginTop:8 }}>
-          <button onClick={async () => {
-            if (!email) { alert("Enter your email address first then click Forgot Password."); return; }
-            const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: "https://baggersgolf.com/#recovery" });
-            if (error) { alert("Error sending reset email: " + error.message); }
-            else { alert(`Password reset email sent to ${email}! Check your inbox and click the link within 10 minutes.`); }
-          }}
+        <div style={{ textAlign:"center", marginTop:8, display:"flex", gap:16, justifyContent:"center" }}>
+          <button onClick={() => sendReset(email)}
             style={{ background:"transparent", border:"none", color:"#64748b", fontSize:13, cursor:"pointer", fontFamily:"'DM Sans', sans-serif", textDecoration:"underline" }}>
             Forgot Password?
+          </button>
+          <button onClick={() => { setAuthError(""); setAuthMode("create"); }}
+            style={{ background:"transparent", border:"none", color:"#94a3b8", fontSize:13, cursor:"pointer", fontFamily:"'DM Sans', sans-serif", textDecoration:"underline" }}>
+            New here? Create account
           </button>
         </div>
         </>

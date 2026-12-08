@@ -148,7 +148,9 @@ describe("routing", () => {
     expect(resolveRoute("/pick").kind).toBe("pick");
     expect(resolveRoute("/pick/").kind).toBe("pick");
     expect(resolveRoute("/my-pickle").kind).toBe("app");
-    expect(resolveRoute("/join/pickens")).toEqual({ kind: "join", code: "pickens" });
+    expect(resolveRoute("/join/pickens", "#access_token=x&type=signup").fromSignup).toBe(true);
+    expect(resolveRoute("/join/pickens", "#access_token=x&type=recovery").fromSignup).toBe(false);
+    expect(resolveRoute("/join/pickens")).toEqual({ kind: "join", code: "pickens", fromSignup: false });
   });
 });
 

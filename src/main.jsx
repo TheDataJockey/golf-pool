@@ -29,8 +29,8 @@ if (import.meta.env.VITE_DEMO_MODE === "true") {
 }
 
 // Exact paths only. "/my-pickle" and "/join/pickens" stay in the app.
-const route = resolveRoute(window.location.pathname)
-if (route.kind === "join") storeJoinCode(route.code)
+const route = resolveRoute(window.location.pathname, window.location.hash)
+if (route.kind === "join") storeJoinCode(route.code, { auto: route.fromSignup })
 
 // StrictMode is a React development helper — it doesn't render
 // anything itself, it just makes React double-check your
