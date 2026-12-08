@@ -11,6 +11,8 @@ import {
   DEMO_ADMIN_EMAIL,
   DEMO_ADMIN_NAME,
   DEMO_BANNER,
+  DEMO_COMMISSIONER_EMAIL,
+  DEMO_COMMISSIONER_NAME,
   DEMO_MEMBER_EMAIL,
   DEMO_MEMBER_NAME,
 } from "./identity.js";
@@ -66,12 +68,17 @@ export function DemoSignIn({ onEnter, authError }) {
       <button type="button" onClick={() => onEnter(DEMO_MEMBER_EMAIL)}
         style={{ ...buttonBase, background: BILLS_RED, border: "none", color: BILLS_WHITE }}>
         <div style={{ fontSize: 14, fontWeight: 700 }}>View as {DEMO_MEMBER_NAME}</div>
-        <div style={{ fontSize: 11, opacity: 0.85, marginTop: 2 }}>Sample member · season pool and Mookie's Pool</div>
+        <div style={{ fontSize: 11, opacity: 0.85, marginTop: 2 }}>Sample member · two season pools and Mookie's Pool</div>
       </button>
       <button type="button" onClick={() => onEnter(DEMO_ADMIN_EMAIL)}
         style={{ ...buttonBase, background: "transparent", border: `1px solid ${BORDER}`, color: "#cbd5e1" }}>
         <div style={{ fontSize: 13, fontWeight: 600 }}>View as {DEMO_ADMIN_NAME}</div>
         <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>Sample admin · includes the admin screens</div>
+      </button>
+      <button type="button" onClick={() => onEnter(DEMO_COMMISSIONER_EMAIL)}
+        style={{ ...buttonBase, background: "transparent", border: `1px solid ${BORDER}`, color: "#cbd5e1" }}>
+        <div style={{ fontSize: 13, fontWeight: 600 }}>Sign in as {DEMO_COMMISSIONER_NAME}, commissioner of Weekend Warriors</div>
+        <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>Second sample pool · not an admin of Baggers</div>
       </button>
     </div>
   );

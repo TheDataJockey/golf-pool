@@ -11,12 +11,15 @@
 
 import tournamentRows from "./fixtures/tournaments.json";
 import fieldRows from "./fixtures/field.json";
-import baggerRows from "./fixtures/baggers.json";
+import profileRows from "./fixtures/profiles.json";
+import poolRows from "./fixtures/pools.json";
+import membershipRows from "./fixtures/pool_memberships.json";
+import poolTournamentRows from "./fixtures/pool_tournaments.json";
 import contestMemberRows from "./fixtures/contest_members.json";
 import pickRows from "./fixtures/picks.json";
 import contestPickRows from "./fixtures/contest_picks.json";
 import postRows from "./fixtures/posts.json";
-import { DEMO_ADMIN_EMAIL, DEMO_MEMBER_EMAIL } from "./identity.js";
+import { DEMO_ADMIN_EMAIL, DEMO_COMMISSIONER_EMAIL, DEMO_MEMBER_EMAIL } from "./identity.js";
 
 // Same columns the database views blank out for everyone except the
 // signed-in person and the admin.
@@ -28,14 +31,21 @@ const PRIVATE_COLUMNS = [
 ];
 
 const SAFE_SOURCE = {
-  baggers_safe: "baggers",
+  profiles_safe: "profiles",
+  baggers_safe: "profiles",
   contest_members_safe: "contest_members",
 };
 
+const VIRTUAL = new Set(["v_my_pools", "my_profile", "v_pool_events"]);
+
 const RELATIONS = {
   picks: {
-    baggers: { fk: "bagger_id", table: "baggers" },
+    profiles: { fk: "bagger_id", table: "profiles" },
+    baggers: { fk: "bagger_id", table: "profiles" },
     tournaments: { fk: "tournament_id", table: "tournaments" },
+  },
+  pool_memberships: {
+    profiles: { fk: "profile_id", table: "profiles" },
   },
   contest_picks: {
     contest_members: { fk: "member_id", table: "contest_members" },
@@ -96,7 +106,10 @@ function initialStore() {
   return {
     tournaments,
     weekly_field: clone(fieldRows),
-    baggers: clone(baggerRows),
+    profiles: clone(profileRows),
+    pools: clone(poolRows),
+    pool_memberships: clone(membershipRows),
+    pool_tournaments: clone(poolTournamentRows),
     contest_members: clone(contestMemberRows),
     picks: clone(pickRows),
     contest_picks: clone(contestPickRows),
@@ -109,6 +122,7 @@ class Query {
     this.store = store;
     this.authState = authState;
     this.safe = Object.prototype.hasOwnProperty.call(SAFE_SOURCE, table);
+    this.virtual = VIRTUAL.has(table);
     this.table = this.safe ? SAFE_SOURCE[table] : table;
     this.op = "select";
     this.selectSpec = "*";
@@ -179,26 +193,150 @@ class Query {
     return this.authState.session?.user?.email?.toLowerCase() || "";
   }
 
-  isDemoAdmin() {
-    return this.viewerEmail() === DEMO_ADMIN_EMAIL;
+  isPlatformAdmin() {
+    const email = this.viewerEmail();
+    const person = (this.store.profiles || []).find(row => (row.email || "").toLowerCase() === email);
+    return !!person?.is_platform_admin;
   }
 
-  // Mirrors baggers_safe / contest_members_safe: the row is still there,
-  // but email, birthday, GHIN, and equipment are null unless this viewer
-  // is that person or the sample admin.
+  ownProfileId() {
+    const email = this.viewerEmail();
+    return (this.store.profiles || []).find(row => (row.email || "").toLowerCase() === email)?.id || null;
+  }
+
+  isCommissionerOf(poolId) {
+    const me = this.ownProfileId();
+    return (this.store.pool_memberships || []).some(row =>
+      same(row.pool_id, poolId) && same(row.profile_id, me) && row.role === "commissioner" && row.status === "active"
+    );
+  }
+
+  isActiveMember(poolId) {
+    const me = this.ownProfileId();
+    return (this.store.pool_memberships || []).some(row =>
+      same(row.pool_id, poolId) && same(row.profile_id, me) && row.status === "active"
+    );
+  }
+
+  canSeePool(poolId) {
+    if (!this.viewerEmail() || this.isPlatformAdmin()) return true;
+    const me = this.ownProfileId();
+    return (this.store.pool_memberships || []).some(row =>
+      same(row.pool_id, poolId) && same(row.profile_id, me) && ["invited", "active", "inactive"].includes(row.status)
+    );
+  }
+
+  sharesPool(profileId) {
+    if (!this.viewerEmail() || this.isPlatformAdmin()) return true;
+    const me = this.ownProfileId();
+    if (!me || same(me, profileId)) return true;
+    const mine = new Set(
+      (this.store.pool_memberships || [])
+        .filter(row => same(row.profile_id, me) && ["active", "inactive"].includes(row.status))
+        .map(row => row.pool_id)
+    );
+    return (this.store.pool_memberships || []).some(row => mine.has(row.pool_id) && same(row.profile_id, profileId));
+  }
+
+  commissionerSeesEmail(profileId) {
+    const me = this.ownProfileId();
+    const pools = (this.store.pool_memberships || [])
+      .filter(row => same(row.profile_id, me) && row.role === "commissioner" && row.status === "active")
+      .map(row => row.pool_id);
+    return (this.store.pool_memberships || []).some(row => pools.includes(row.pool_id) && same(row.profile_id, profileId));
+  }
+
+  // Mirrors profiles_safe / contest_members_safe. Email is also visible
+  // to a commissioner of a shared pool. Birthday, GHIN, and gear stay
+  // with the person and the platform admin.
   redact(row) {
     if (!this.safe) return row;
     const email = (row.email || "").toLowerCase();
     const viewer = this.viewerEmail();
-    if (this.isDemoAdmin() || (email && viewer && email === viewer)) return { ...row };
+    if (this.isPlatformAdmin() || (email && viewer && email === viewer)) return { ...row };
     const copy = { ...row };
-    for (const column of PRIVATE_COLUMNS) copy[column] = null;
+    const keepEmail = this.table === "profiles" && this.commissionerSeesEmail(row.id);
+    for (const column of PRIVATE_COLUMNS) {
+      if (column === "email" && keepEmail) continue;
+      copy[column] = null;
+    }
     return copy;
   }
 
+  virtualRows() {
+    if (this.table === "my_profile") {
+      const person = (this.store.profiles || []).find(row => (row.email || "").toLowerCase() === this.viewerEmail());
+      if (!person) return [];
+      return [{
+        id: person.id,
+        name: person.name,
+        username: person.username,
+        avatar_url: person.avatar_url,
+        email: person.email,
+        is_platform_admin: !!person.is_platform_admin,
+        can_create_pools: !!person.can_create_pools,
+        created_at: person.created_at,
+      }];
+    }
+    if (this.table === "v_my_pools") {
+      const me = this.ownProfileId();
+      if (!me) return [];
+      return (this.store.pool_memberships || [])
+        .filter(row => same(row.profile_id, me) && ["invited", "active", "inactive"].includes(row.status))
+        .map(row => {
+          const pool = (this.store.pools || []).find(item => same(item.id, row.pool_id));
+          if (!pool) return null;
+          return {
+            pool_id: pool.id,
+            name: pool.name,
+            slug: pool.slug,
+            season: pool.season,
+            pool_type: pool.pool_type,
+            pool_status: pool.status,
+            role: row.role,
+            membership_status: row.status,
+            invite_code: row.role === "commissioner" && row.status === "active" ? pool.invite_code : null,
+            invite_enabled: pool.invite_enabled,
+          };
+        })
+        .filter(Boolean);
+    }
+    if (this.table === "v_pool_events") {
+      return (this.store.pool_tournaments || []).map(link => {
+        const tournament = (this.store.tournaments || []).find(row => same(row.id, link.tournament_id));
+        if (!tournament) return null;
+        const deadline = link.pick_deadline || tournament.pick_deadline || null;
+        const locked = !!(tournament.picks_locked || link.picks_locked);
+        return {
+          pool_id: link.pool_id,
+          tournament_id: tournament.id,
+          week_number: tournament.week_number,
+          name: tournament.name,
+          course: tournament.course,
+          purse: tournament.purse,
+          start_date: tournament.start_date,
+          end_date: tournament.end_date,
+          counts: link.counts !== false,
+          pick_deadline: deadline,
+          locked,
+          is_open: !locked && (!deadline || new Date(deadline).getTime() > Date.now()),
+        };
+      }).filter(Boolean);
+    }
+    return [];
+  }
+
   readRows() {
-    const rows = this.store[this.table] || [];
-    return this.safe ? rows.map(row => this.redact(row)) : rows;
+    if (this.virtual) return this.virtualRows();
+    let rows = this.store[this.table] || [];
+    if (this.safe && this.table === "profiles") {
+      rows = rows.filter(row => this.sharesPool(row.id));
+    }
+    if (this.safe) rows = rows.map(row => this.redact(row));
+    if (this.viewerEmail() && (this.table === "picks" || this.table === "posts")) {
+      rows = rows.filter(row => this.canSeePool(row.pool_id));
+    }
+    return rows;
   }
 
   matching() {
@@ -213,9 +351,18 @@ class Query {
     return new Date(tournament.pick_deadline).getTime() > Date.now();
   }
 
+  poolPicksAreOpen(poolId, tournamentId) {
+    const link = (this.store.pool_tournaments || []).find(row => same(row.pool_id, poolId) && same(row.tournament_id, tournamentId));
+    const tournament = (this.store.tournaments || []).find(row => same(row.id, tournamentId));
+    if (!tournament) return false;
+    if (tournament.picks_locked || link?.picks_locked) return false;
+    const deadline = link?.pick_deadline || tournament.pick_deadline;
+    if (!deadline) return true;
+    return new Date(deadline).getTime() > Date.now();
+  }
+
   ownBaggerId() {
-    const email = this.viewerEmail();
-    return (this.store.baggers || []).find(row => (row.email || "").toLowerCase() === email)?.id || null;
+    return this.ownProfileId();
   }
 
   ownContestId() {
@@ -226,17 +373,29 @@ class Query {
   // Member pick writes follow the database rules: your own row, and only
   // while the deadline is still open. The sample admin can write any row.
   guardPickWrite(row, existing) {
-    if (this.isDemoAdmin()) return null;
+    const poolId = row.pool_id ?? existing?.pool_id;
+    if (!poolId) return "pool_id is required";
+    if (this.isPlatformAdmin() || this.isCommissionerOf(poolId)) return null;
     if (!this.viewerEmail()) return "Sign in to save a pick.";
     const baggerId = row.bagger_id ?? existing?.bagger_id;
     if (!same(baggerId, this.ownBaggerId())) return "You can only change your own pick.";
+    if (!this.isActiveMember(poolId)) return "You are not an active member of this pool.";
     const tournamentId = row.tournament_id ?? existing?.tournament_id;
-    if (!this.picksAreOpen(tournamentId)) return "Picks are closed for this tournament.";
+    if (!this.poolPicksAreOpen(poolId, tournamentId)) return "Picks are closed for this tournament.";
+    const name = (row.golfer_name || "").toLowerCase();
+    const clash = (this.store.picks || []).some(pick =>
+      pick !== existing
+      && same(pick.pool_id, poolId)
+      && same(pick.bagger_id, baggerId)
+      && (pick.golfer_name || "").toLowerCase() === name
+      && !same(pick.tournament_id, tournamentId)
+    );
+    if (name && clash) return "Golfer already used this season";
     return null;
   }
 
   guardContestWrite(row, existing) {
-    if (this.isDemoAdmin()) return null;
+    if (this.isPlatformAdmin()) return null;
     if (!this.viewerEmail()) return "Sign in to save a pick.";
     const memberId = row?.member_id ?? existing?.member_id;
     if (!same(memberId, this.ownContestId())) return "You can only change your own contest picks.";
@@ -248,10 +407,15 @@ class Query {
   denyWrite(row, existing) {
     if (this.table === "picks") return this.guardPickWrite(row, existing);
     if (this.table === "contest_picks") return this.guardContestWrite(row, existing);
-    if (this.table === "baggers" || this.table === "contest_members") {
-      if (this.isDemoAdmin()) return null;
+    if (this.table === "pool_tournaments") {
+      const poolId = this.filters.find(filter => filter.column === "pool_id")?.value || row?.pool_id || existing?.pool_id;
+      if (this.isPlatformAdmin() || this.isCommissionerOf(poolId)) return null;
+      return "commissioners only";
+    }
+    if (this.table === "profiles" || this.table === "contest_members") {
+      if (this.isPlatformAdmin()) return null;
       if (!existing) return "Only an admin can add members.";
-      const ownId = this.table === "baggers" ? this.ownBaggerId() : this.ownContestId();
+      const ownId = this.table === "profiles" ? this.ownBaggerId() : this.ownContestId();
       if (same(existing.id, ownId)) {
         if ("is_active" in row || "pools" in row || "created_at" in row) {
           return "Only an admin can change membership.";
@@ -273,7 +437,7 @@ class Query {
   // Members may change the scoring method. Every other tournament
   // column stays as stored unless the sample admin is signed in.
   denyUpdate(payload) {
-    if (this.table !== "tournaments" || this.isDemoAdmin()) return null;
+    if (this.table !== "tournaments" || this.isPlatformAdmin()) return null;
     if (!this.viewerEmail()) return "Sign in to change the scoring method.";
     const keys = Object.keys(payload || {});
     if (keys.some(key => key !== "contest_scoring_method")) {
@@ -289,7 +453,7 @@ class Query {
   // A member's new pick does not get to invent earnings or a finish.
   // Changing an existing pick keeps the result columns already stored.
   prepareWrite(row, existing) {
-    if (this.table !== "picks" || this.isDemoAdmin()) return row;
+    if (this.table !== "picks" || this.isPlatformAdmin()) return row;
     if (!existing) {
       row.earnings = 0;
       row.finish_position = null;
@@ -348,7 +512,7 @@ class Query {
   }
 
   execute() {
-    if (!this.store[this.table]) {
+    if (!this.virtual && !this.store[this.table]) {
       return { data: null, error: { message: `Unknown table ${this.table}` } };
     }
 
@@ -452,8 +616,8 @@ function createAuth(store, authState) {
     },
     async signInWithPassword({ email }) {
       const normalized = (email || "").toLowerCase();
-      const allowed = normalized === DEMO_MEMBER_EMAIL || normalized === DEMO_ADMIN_EMAIL;
-      const person = store.baggers.find(row => row.email.toLowerCase() === normalized);
+      const allowed = normalized === DEMO_MEMBER_EMAIL || normalized === DEMO_ADMIN_EMAIL || normalized === DEMO_COMMISSIONER_EMAIL;
+      const person = store.profiles.find(row => row.email.toLowerCase() === normalized);
       if (!allowed || !person) {
         return {
           data: { user: null, session: null },
@@ -516,5 +680,41 @@ export function createDemoClient() {
     },
     auth: createAuth(store, authState),
     storage: createStorage(),
+    async rpc(fn, args = {}) {
+      const email = authState.session?.user?.email?.toLowerCase() || "";
+      const me = store.profiles.find(row => row.email.toLowerCase() === email) || null;
+      if (fn === "claim_profile") {
+        if (!me) return { data: null, error: { message: "sign in first" } };
+        return { data: me.id, error: null };
+      }
+      if (fn === "create_pool" || fn === "join_pool" || fn === "pool_preview") {
+        return { data: null, error: { message: "not available in the demo" } };
+      }
+      const manages = (poolId) => !!me?.is_platform_admin || store.pool_memberships.some(row =>
+        row.pool_id === poolId && row.profile_id === me?.id && row.role === "commissioner" && row.status === "active"
+      );
+      if (fn === "pool_set_member") {
+        if (!manages(args.p_pool)) return { data: null, error: { message: "commissioners only" } };
+        const row = store.pool_memberships.find(item => item.pool_id === args.p_pool && item.profile_id === args.p_profile);
+        if (!row) return { data: null, error: { message: "not a member of this pool" } };
+        if (args.p_role) row.role = args.p_role;
+        if (args.p_status) row.status = args.p_status;
+        return { data: null, error: null };
+      }
+      if (fn === "update_pool") {
+        if (!manages(args.p_pool)) return { data: null, error: { message: "commissioners only" } };
+        const pool = store.pools.find(item => item.id === args.p_pool);
+        if (!pool) return { data: null, error: { message: "pool not found" } };
+        if (args.p_invite_enabled != null) pool.invite_enabled = args.p_invite_enabled;
+        if (args.p_rotate_code) pool.invite_code = `demo${Date.now().toString(16)}`;
+        if (args.p_name) pool.name = args.p_name;
+        return { data: null, error: null };
+      }
+      if (fn === "pool_add_member") {
+        if (!manages(args.p_pool)) return { data: null, error: { message: "commissioners only" } };
+        return { data: "demo-profile", error: null };
+      }
+      return { data: null, error: { message: `Unknown demo rpc ${fn}` } };
+    },
   };
 }

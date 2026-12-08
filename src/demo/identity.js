@@ -17,5 +17,7 @@ export const DEMO_MEMBER_EMAIL = "casey.morgan@example.com";
 export const DEMO_MEMBER_NAME = "Casey Morgan";
 export const DEMO_ADMIN_EMAIL = "jordan.hale@example.com";
 export const DEMO_ADMIN_NAME = "Jordan Hale";
+export const DEMO_COMMISSIONER_EMAIL = "riley.park@example.com";
+export const DEMO_COMMISSIONER_NAME = "Riley Park";
 
 export const DEMO_BANNER = "Demo – sample members, real 2026 golf results";

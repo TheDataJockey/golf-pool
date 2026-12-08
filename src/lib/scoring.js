@@ -191,11 +191,20 @@ export function computeMemberStandings(contestMembers, contestPicks, field, tour
 //   sorted — the same data as an array of [name, total] pairs,
 //            ordered highest total first (ready to render as a
 //            leaderboard)
+//
+// Each pick is shaped like a Supabase row joined to profiles:
+//   { profiles: { name }, earnings, tournaments: { counts } }
+// A pick whose event has counts === false is left out.
 export function computeSeasonTotals(baggers, picks) {
   const totals = {};
   baggers.forEach(b => { totals[b.name] = 0; });
   picks.forEach(p => {
-    if (p.baggers?.name) totals[p.baggers.name] = (totals[p.baggers.name] || 0) + Number(p.earnings || 0);
+    // An event the commissioner turned off does not add to the season.
+    if (p.counts === false || p.tournaments?.counts === false) return;
+    const name = p.profiles?.name;
+    if (name && Object.prototype.hasOwnProperty.call(totals, name)) {
+      totals[name] += Number(p.earnings || 0);
+    }
   });
 
   const sorted = Object.entries(totals).sort((a, b) => b[1] - a[1]);

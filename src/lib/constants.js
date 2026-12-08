@@ -82,7 +82,8 @@ export const PRESET_AVATARS = [
 //   pools    — which pool types can see this tab:
 //                "main"    = Baggers golf pool members
 //                "contest" = Mookie's Pool (contest_members) only
-//   adminOnly — if true, only visible when logged in as ADMIN_EMAIL (below)
+//   adminOnly — commissioner of the current pool, or the platform admin
+//   platformOnly — platform admin only (Mookie's Pool admin stays on hold)
 export const NAV = [
   { id: "dashboard", label: "Dashboard",     icon: "📊", pools: ["main"] },
   { id: "thisweek",  label: "This Week",      icon: "⛳", pools: ["main"] },
@@ -93,11 +94,6 @@ export const NAV = [
   { id: "members",   label: "Members",        icon: "👥", pools: ["main"] },
   { id: "contest",   label: "Mookie's Pool",  icon: "🏆", pools: ["main","contest"] },
   { id: "admin",        label: "Admin Picks",    icon: "🔧", pools: ["main"], adminOnly: true },
-  { id: "admincontest", label: "Admin Contest",  icon: "🎲", pools: ["main"], adminOnly: true },
+  { id: "admincontest", label: "Admin Contest",  icon: "🎲", pools: ["main"], adminOnly: true, platformOnly: true },
   { id: "adminmembers", label: "Admin Members", icon: "👤", pools: ["main"], adminOnly: true },
 ];
-
-// Kyle's email — the only admin. The nav uses this to hide the admin
-// tabs. The database check is private.is_admin(), which reads the same
-// address from the auth JWT. Changing the admin means updating both.
-export const ADMIN_EMAIL = "kjbialek@gmail.com";

@@ -5,7 +5,18 @@
   "memberEmail": "casey.morgan@example.com",
   "adminEmail": "jordan.hale@example.com",
   "memberBaggerId": "8540f520-354b-427f-a596-e6e57fc6e9c3",
-  "pickLink": "/pick?bagger=8540f520-354b-427f-a596-e6e57fc6e9c3&week=17",
+  "pickLink": "/pick?bagger=8540f520-354b-427f-a596-e6e57fc6e9c3&week=17&pool=baggers-sample",
+  "pools": [
+    {
+      "name": "Baggers (sample)",
+      "slug": "baggers-sample"
+    },
+    {
+      "name": "Weekend Warriors 2026",
+      "slug": "weekend-warriors"
+    }
+  ],
+  "commissionerEmail": "riley.park@example.com",
   "completedPoolWeeks": [
     1,
     2,

@@ -10,6 +10,7 @@
 // ============================================================
 import { useState } from "react";
 import { BORDER, BILLS_RED, BILLS_WHITE, BG2 } from "../../lib/constants.js";
+import { deletePost, insertPost, updatePost } from "../../lib/pools.js";
 import Avatar from "../Avatar.jsx";
 
 // Props:
@@ -22,7 +23,7 @@ import Avatar from "../Avatar.jsx";
 //   loggedInBagger — the logged-in bagger's full record (for their avatar)
 //   supabase       — the shared Supabase client
 //   m              — true when viewing on a mobile-sized screen
-export default function Board({ baggers, posts, setPosts, currentBagger, loggedInBagger, supabase, m }) {
+export default function Board({ baggers, posts, setPosts, currentBagger, loggedInBagger, currentPool, supabase, m }) {
   // The text currently being typed into the composer
   const [newPost, setNewPost] = useState("");
   // A selected photo file (before upload) and its local preview URL
@@ -56,9 +57,9 @@ export default function Board({ baggers, posts, setPosts, currentBagger, loggedI
     if (!newPost.trim() || !currentBagger) return;
     let imageUrl = null;
     if (postImage) { imageUrl = await uploadPostImage(postImage); }
-    const { data } = await supabase.from("posts")
-      .insert({ bagger_name: currentBagger, content: newPost.trim(), category: postCategory, reactions: {}, image_url: imageUrl })
-      .select();
+    const { data } = await insertPost(supabase, currentPool?.id, {
+      bagger_name: currentBagger, content: newPost.trim(), category: postCategory, reactions: {}, image_url: imageUrl,
+    });
     if (data) { setPosts(prev => [data[0], ...prev]); setNewPost(""); setPostImage(null); setPostImagePreview(null); }
   }
 
@@ -190,7 +191,7 @@ export default function Board({ baggers, posts, setPosts, currentBagger, loggedI
                 <span style={{ fontSize:10, background:`${cat.color}22`, color:cat.color, borderRadius:20, padding:"2px 8px", fontWeight:600 }}>{cat.label}</span>
               </div>
               <button onClick={async () => {
-                await supabase.from("posts").delete().eq("id", post.id);
+                await deletePost(supabase, currentPool?.id, post.id);
                 setPosts(prev => prev.filter(p => p.id !== post.id));
               }} style={{ background:"transparent", border:"none", color:"#334155", cursor:"pointer", fontSize:14 }}>✕</button>
             </div>
@@ -209,7 +210,7 @@ export default function Board({ baggers, posts, setPosts, currentBagger, loggedI
                 return (
                   <button key={emoji} onClick={async () => {
                     const updated = { ...post.reactions, [emoji]: (post.reactions?.[emoji] || 0) + 1 };
-                    await supabase.from("posts").update({ reactions: updated }).eq("id", post.id);
+                    await updatePost(supabase, currentPool?.id, post.id, { reactions: updated });
                     setPosts(prev => prev.map(p => p.id === post.id ? { ...p, reactions: updated } : p));
                   }}
                     style={{ background: count > 0 ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.03)", border:`1px solid ${count > 0 ? "rgba(255,255,255,0.15)" : BORDER}`, borderRadius:20, padding:"3px 8px", cursor:"pointer", fontSize:12, color:"#94a3b8", display:"flex", alignItems:"center", gap:3 }}>

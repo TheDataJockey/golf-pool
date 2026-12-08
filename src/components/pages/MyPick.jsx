@@ -12,6 +12,7 @@
 // ============================================================
 import { useState } from "react";
 import { BORDER, BILLS_RED, BILLS_WHITE } from "../../lib/constants.js";
+import { upsertPick } from "../../lib/pools.js";
 import { tournamentEnd } from "../../lib/scoring.js";
 import Avatar from "../Avatar.jsx";
 
@@ -24,7 +25,7 @@ import Avatar from "../Avatar.jsx";
 //   supabase       — the shared Supabase client, used to save the pick
 //   fetchData      — re-fetches all app data after a successful save
 //   m              — true when viewing on a mobile-sized screen
-export default function MyPick({ tournaments, field, picks, baggers, loggedInBagger, supabase, fetchData, m }) {
+export default function MyPick({ tournaments, field, picks, baggers, loggedInBagger, currentPool, supabase, fetchData, m }) {
   // Search box text and which golfer is currently highlighted/staged
   // (not yet submitted). Local to this page — nothing else needs them.
   const [searchPick,  setSearchPick]  = useState("");
@@ -66,8 +67,11 @@ export default function MyPick({ tournaments, field, picks, baggers, loggedInBag
   }
 
   const deadline       = currentTournament.pick_deadline ? new Date(currentTournament.pick_deadline) : null;
-  const isLocked       = currentTournament.picks_locked || (deadline && new Date() > deadline);
-  const myPicks        = picks.filter(p => p.baggers?.name === loggedInBagger?.name);
+  const isOpen         = typeof currentTournament.is_open === "boolean"
+    ? currentTournament.is_open
+    : !(currentTournament.picks_locked || (deadline && new Date() > deadline));
+  const isLocked       = !isOpen;
+  const myPicks        = picks.filter(p => p.bagger_id === loggedInBagger?.id || p.profiles?.name === loggedInBagger?.name);
   const myCurrentPick  = myPicks.find(p => p.tournaments?.week_number === currentTournament.week_number);
 
   // We normalize special characters (e.g. "é" -> "e") before comparing
@@ -84,16 +88,16 @@ export default function MyPick({ tournaments, field, picks, baggers, loggedInBag
     .sort((a,b) => b.tournaments?.week_number - a.tournaments?.week_number);
 
   async function submitPick() {
-    if (!selectedPick || !loggedInBagger || !currentTournament) return;
+    if (!selectedPick || !loggedInBagger || !currentTournament || !currentPool?.id || !isOpen) return;
     const fieldPlayer = field.find(p => p.player_name === selectedPick);
-    const { error } = await supabase.from("picks").upsert({
+    const { error } = await upsertPick(supabase, currentPool.id, {
       bagger_id:     loggedInBagger.id,
       tournament_id: currentTournament.id,
       golfer_name:   selectedPick,
       // datagolf_name stored for reliable API matching during live scoring
       datagolf_name: fieldPlayer?.datagolf_name || null,
       earnings:      0,
-    }, { onConflict: "bagger_id,tournament_id" });
+    });
     if (!error) { await fetchData(); setSelectedPick(""); }
     else { alert("Something went wrong. Please try again."); }
   }
@@ -125,11 +129,15 @@ export default function MyPick({ tournaments, field, picks, baggers, loggedInBag
         </div>
       </div>
 
+      {currentTournament.counts === false && (
+        <div style={{ fontSize:13, color:"#64748b" }}>This event doesn't count in this pool.</div>
+      )}
+
       {/* Two-column layout: available golfers | current pick + prior picks */}
       <div style={{ display:"flex", gap:16, alignItems:"flex-start", flexWrap: m ? "wrap" : "nowrap" }}>
 
-        {/* Left: available golfers list */}
-        <div style={{ flex: m ? "1 1 100%" : "1 1 0", background:"rgba(0,51,141,0.08)", border:`1px solid ${BORDER}`, borderRadius:16, overflow:"hidden", minWidth:0 }}>
+        {/* Left: the pick form. Hidden once this pool's window is closed. */}
+        {isOpen && <div style={{ flex: m ? "1 1 100%" : "1 1 0", background:"rgba(0,51,141,0.08)", border:`1px solid ${BORDER}`, borderRadius:16, overflow:"hidden", minWidth:0 }}>
           <div style={{ padding:"14px 16px", borderBottom:`1px solid ${BORDER}` }}>
             <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:10 }}>
               <div style={{ width:4, height:16, background:BILLS_RED, borderRadius:2 }} />
@@ -192,10 +200,10 @@ export default function MyPick({ tournaments, field, picks, baggers, loggedInBag
                   })
             }
           </div>
-        </div>
+        </div>}
 
         {/* Arrow divider (desktop only) */}
-        {!m && (
+        {isOpen && !m && (
           <div style={{ display:"flex", alignItems:"center", justifyContent:"center", paddingTop:180, flexShrink:0 }}>
             <div style={{ width:0, height:0, borderTop:"16px solid transparent", borderBottom:"16px solid transparent", borderLeft:`24px solid ${selectedPick ? BILLS_RED : BORDER}`, transition:"border-left-color 0.2s" }} />
           </div>
@@ -267,7 +275,7 @@ export default function MyPick({ tournaments, field, picks, baggers, loggedInBag
       </div>
 
       {/* Submit pick button */}
-      {!isLocked && (
+      {isOpen && (
         <button onClick={submitPick}
           disabled={!selectedPick}
           style={{ width:"100%", background: selectedPick ? BILLS_RED : "rgba(255,255,255,0.06)", border:"none", borderRadius:12, padding:"16px", color: selectedPick ? BILLS_WHITE : "#475569", fontFamily:"'DM Sans', sans-serif", fontSize:15, fontWeight:700, cursor: selectedPick ? "pointer" : "default", letterSpacing:"0.04em", transition:"background 0.2s" }}>

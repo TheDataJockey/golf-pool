@@ -54,11 +54,13 @@ admin tools — without signing into the real pool or changing any real data.
   page until you reload. Reload starts over. The demo never reads or writes the
   live database and does not call Datagolf or Resend.
 
-Sign in with one click. **View as Casey Morgan** is the member (season pool and
-Mookie's Pool, no admin screens). **View as Jordan Hale** is the sample admin.
-The stand-alone pick link for Casey, for the open week, is:
+Sign in with one click. **View as Casey Morgan** is a member of two season pools
+(Baggers sample and Weekend Warriors 2026) plus Mookie's Pool, so the pool
+switcher is on the screen. **View as Jordan Hale** is the sample admin of the
+first pool. **Sign in as Riley Park** is the commissioner of Weekend Warriors
+only. The stand-alone pick link for Casey, for the open week, is:
 
-`/pick?bagger=8540f520-354b-427f-a596-e6e57fc6e9c3&week=17`
+`/pick?bagger=8540f520-354b-427f-a596-e6e57fc6e9c3&week=17&pool=baggers-sample`
 
 ### Run it locally
 
@@ -225,6 +227,31 @@ ALTER TABLE baggers ADD COLUMN is_active boolean DEFAULT true;
 ALTER TABLE contest_members ADD COLUMN is_active boolean DEFAULT true;
 ```
 
+## Multiple pools
+
+One login can belong to several copies of the season pool. Golfers, the schedule,
+results, and earnings stay shared. Members, picks, the board, which events count,
+and an optional earlier deadline are per pool. The header shows a pool menu only
+when you are in two or more. Starting a pool requires the `can_create_pools` flag
+(or platform admin). The database migration is in the repo and is **not** applied
+to the live project by this app.
+
+Every picks and posts read filters on `pool_id`. Useful calls: `claim_profile`,
+`pool_preview`, `create_pool`, `join_pool`, `pool_add_member`, `pool_set_member`,
+`update_pool`, and the views `my_profile`, `v_my_pools`, `v_pool_events`,
+`profiles_safe`.
+
+To re-check the migration on a throwaway database (Postgres 15+, never the live project):
+
+```
+PGHOST=/tmp PGPORT=5432 PGUSER=postgres sh supabase/tests/run-multipool.sh
+```
+
+The last line should be `OK: up, checks, down, up, checks`. The down script is
+`supabase/rollback/20261209120000_multipool_phase2_down.sql`. It refuses to run
+when any pool other than pool #1 holds picks, posts, or pools, or when a profile
+has no email.
+
 ## Supabase Edge Functions
 
 A few small server-side functions live in `supabase/functions/`, deployed separately from the
@@ -232,8 +259,8 @@ web app (they're not part of `npm run build`):
 
 - `get-field` — pulls the current tournament field + world rankings from the Datagolf API
 - `get-live-positions` — refreshes live leaderboard positions during a tournament. The copy in this repo is still the empty starter function; the live project has the real one.
-- `send-pick-request` — emails baggers their weekly pick-submission link
-- `send-weekly-results` — (not yet implemented)
+- `send-pick-request` — one pick-request email per active pool for the next open event
+- `send-weekly-results` — (not yet implemented; still single-pool)
 - `sync-earnings` — writes official earnings and finishes onto picks after an event
 - `sync-schedule` — older earnings sync, kept so the repo matches what is deployed
 - `send-tag-notification` and `send-admin-notification` — disabled in this repo. Both are still deployed on the live project and should not be deleted until the owner says so.

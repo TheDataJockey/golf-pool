@@ -43,26 +43,42 @@ State ownership: each page component owns its own page-local UI state (search bo
 
 All Supabase calls are still made directly from inside components with the shared `supabase` client (`src/supabase.js`) — there is no data-access layer or API client to route through.
 
+### Several season pools, one shared golf calendar
+
+Phase 2 (not applied to the live database from this repo) turns the single Baggers season into many copies. People live in `profiles` (renamed from `baggers`, same ids). Each pool is a `pools` row. `pool_memberships` says who is in it and whether they are `commissioner` or `member`. `pool_tournaments` says which events count, whether that pool locked picks, and an optional earlier deadline. `picks`, `posts`, and `pick_audit_log` carry `pool_id`.
+
+Every picks and posts query in the app filters by `pool_id`. RLS lets a person read every pool they belong to, so a missing filter mixes two leaderboards. Helpers are in `src/lib/pools.js`.
+
+After sign-in the app calls `claim_profile`, then reads `my_profile` and `v_my_pools`. The header dropdown (`PoolSwitcher`) renders only when that list has 2 or more pools. Creating a pool requires `profiles.can_create_pools` or `is_platform_admin` (`create_pool` enforces the same check, max 5 active pools). Other writes go through `join_pool`, `pool_add_member`, `pool_set_member`, and `update_pool`. `pool_preview` is the only one `anon` can call.
+
+The nav string `"main"` still means "season-pool screens". It is not a pool id. Do not rename it. Mookie's Pool stays on the `contest_*` tables and is on hold.
+
+Scratch check (never point this at the live project):
+
+```
+PGHOST=/tmp PGPORT=5432 PGUSER=postgres sh supabase/tests/run-multipool.sh
+```
+
 ### Two pool types share most of the schema
 
-- **Main pool ("baggers")** — table `baggers`, weekly single-golfer picks in `picks`, joined to `tournaments`.
-- **Mookie's Pool ("contest")** — table `contest_members` (a separate member list, not the same rows as `baggers` — a person can exist in one, both, or neither), 5 golfer picks per tournament in `contest_picks`, historical results in `contest_scores`.
-- A member's `pools` column (JSON array, e.g. `["main"]`, `["main","contest"]`) controls which NAV tabs and data they see. `loggedInBagger` vs `loggedInMember` in `App.jsx` state distinguishes "is a `baggers` row" from "is only a `contest_members` row".
+- **Season pools** — `profiles` + `pool_memberships` + `picks`. Pool #1 is the original Baggers season.
+- **Mookie's Pool ("contest")** — table `contest_members` (a separate member list, not the same rows as `profiles` — a person can exist in one, both, or neither), 5 golfer picks per tournament in `contest_picks`, historical results in `contest_scores`.
+- A member's legacy `pools` array still exists, but the screens decide season-vs-contest tabs from pool membership plus a contest-directory lookup. `loggedInBagger` vs `loggedInMember` in `App.jsx` distinguishes "has a season profile" from "is only a `contest_members` row".
 - Both pools read live tournament data from the shared `weekly_field` table (current OWGR rank + `current_position`), populated by the `get-field` and `get-live-positions` Edge Functions.
 - Mookie's Pool scoring is OWGR-rank-weighted net scoring, not raw finish position — see `src/lib/scoring.js` for the actual rules (best-4-of-5 picks count, lower net score wins). There are now **two** selectable weighting scales per tournament (`tournaments.contest_scoring_method`: `'original'` or `'standard_bet'`, defaulting to `'original'`) — see the README's scoring table before assuming there's only one.
-- `baggers.is_active` / `contest_members.is_active` (boolean, default `true`) control whether someone shows up in current-week UI without ever deleting their historical data — see `AdminMembersPanel.jsx`.
+- Membership `status` (`active` / `inactive` / `invited` / `removed`) controls whether someone shows up in the current pool without deleting their picks. Contest members still use `contest_members.is_active`. See `AdminMembersPanel.jsx`.
 
 ### Admin
 
-Admin tabs (`admin`, `admincontest`, `adminmembers` in `NAV`) are hidden in the browser by comparing the session email to `ADMIN_EMAIL` (`kjbialek@gmail.com`, in `src/lib/constants.js`). The database enforces the same address with `private.is_admin()` in `supabase/migrations/20261208143000_phase0_security.sql`. Member directories are `baggers_safe` and `contest_members_safe`; those views are what the app reads.
+Admin Picks and Admin Members show for a commissioner of the current pool, or for `my_profile.is_platform_admin`. Admin Contest stays platform-admin only. The database check is `private.can_manage_pool()` / `private.is_platform_admin()` in `supabase/migrations/20261209120000_multipool_phase2.sql`. The app reads `profiles_safe` and `contest_members_safe`.
 
 ### Supabase Edge Functions (`supabase/functions/`)
 
 Deno functions, each with its own `deno.json` and `.npmrc`, deployed independently of the Vite app (not built by `npm run build`):
 - `get-field` — pulls the current tournament field + OWGR rankings from the Datagolf API, upserts into `weekly_field`. Fully implemented.
 - `get-live-positions` — the file in this repo is still the unmodified template. The live project has a real implementation that writes `weekly_field` and `picks.finish_position` with the service role. `App.jsx` polls it every 60s while Mookie's Pool is open.
-- `send-pick-request` — emails all baggers a pick-submission link via Resend, for the next unlocked tournament.
-- `send-weekly-results` — currently the unmodified template; not implemented.
+- `send-pick-request` — for the next open event, emails each active member of each active pool where that event counts. One message per pool, link `/pick?bagger=<id>&week=<n>&pool=<slug>`. Deploying it is a rollout step, not something this PR does.
+- `send-weekly-results` — still the unmodified template, and still single-pool. A TODO in the file says so.
 - `sync-earnings` and `sync-schedule` — production earnings jobs, copied into the repo. They use the service role, which the pick trigger treats as a trusted writer.
 - `send-tag-notification` and `send-admin-notification` — disabled entrypoints in this repo (`enabled = false`). The live project still has them deployed with JWT verification off. Do not delete those live functions unless the owner asks. The Board no longer calls the tag mailer.
 

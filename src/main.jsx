@@ -2,15 +2,14 @@
 // main.jsx
 // ------------------------------------------------------------
 // The very first file that runs when the site loads. Its only
-// job is to decide which of the app's TWO top-level screens to
-// show, based on the page's URL:
+// job is to decide which screen to show, based on the exact path:
 //
-//   .../?bagger=123&week=5   -> PickSubmission (an emailed link
-//                                for one bagger to submit a pick;
-//                                saving it requires that bagger
-//                                to be signed in)
-//   anything else            -> App (the full site: dashboard,
-//                                admin tabs, everything else)
+//   /pick or /pick/          -> PickSubmission (the emailed link)
+//   /join/<code>             -> App, and the code is kept so it
+//                                survives the sign-in screen
+//   anything else            -> App
+//
+// A slug that merely contains the letters "pick" stays in the app.
 //
 // These two screens don't share any state — PickSubmission
 // fetches its own data straight from Supabase (see that file).
@@ -19,6 +18,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import { installDemoRuntime } from './demo/runtime.js'
+import { resolveRoute, storeJoinCode } from './lib/route.js'
 import App from './App.jsx'
 import PickSubmission from './PickSubmission.jsx'
 
@@ -28,9 +28,9 @@ if (import.meta.env.VITE_DEMO_MODE === "true") {
   installDemoRuntime();
 }
 
-// window.location.pathname is the part of the URL after the
-// domain (e.g. "/pick" in "https://baggersgolf.com/pick").
-const path = window.location.pathname
+// Exact paths only. "/my-pickle" and "/join/pickens" stay in the app.
+const route = resolveRoute(window.location.pathname)
+if (route.kind === "join") storeJoinCode(route.code)
 
 // StrictMode is a React development helper — it doesn't render
 // anything itself, it just makes React double-check your
@@ -38,6 +38,6 @@ const path = window.location.pathname
 // no effect on the production build users actually see.
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    {path.includes('pick') ? <PickSubmission /> : <App />}
+    {route.kind === "pick" ? <PickSubmission /> : <App />}
   </StrictMode>
 )

@@ -45,7 +45,7 @@ export default function Dashboard({ baggers, activeBaggers, picks, tournaments, 
   const trendData = weekNums.map(w => {
     const row = { week: `W${w}` };
     activeBaggers.forEach(b => {
-      const pick = picks.find(p => p.tournaments?.week_number === w && p.baggers?.name === b.name);
+      const pick = picks.find(p => p.tournaments?.week_number === w && p.profiles?.name === b.name);
       row[b.name] = pick ? Number(pick.earnings || 0) : 0;
     });
     return row;
@@ -143,7 +143,7 @@ export default function Dashboard({ baggers, activeBaggers, picks, tournaments, 
                         .sort((a, b) => (b.value || 0) - (a.value || 0))
                         .map((entry) => {
                           const pick = picks.find(p =>
-                            p.baggers?.name === entry.name &&
+                            p.profiles?.name === entry.name &&
                             p.tournaments?.week_number === weekNum
                           );
                           return (
@@ -208,7 +208,7 @@ export default function Dashboard({ baggers, activeBaggers, picks, tournaments, 
                 <tr key={name} style={{ borderBottom:`1px solid rgba(0,51,141,0.1)`, background: ri % 2 === 0 ? "rgba(255,255,255,0.01)" : "transparent" }}>
                   <td style={{ padding: m ? "8px 12px" : "10px 24px", color:"#e2e8f0", fontWeight:500, whiteSpace:"nowrap" }}>{name}</td>
                   {weekNums.map(w => {
-                    const pick = picks.find(p => p.tournaments?.week_number === w && p.baggers?.name === name);
+                    const pick = picks.find(p => p.tournaments?.week_number === w && p.profiles?.name === name);
                     const amt  = pick ? Number(pick.earnings || 0) : 0;
                     return (
                       <td key={w} style={{ padding: m ? "8px 8px" : "10px 16px", textAlign:"right", color: amt > 500000 ? BILLS_RED : "#64748b", fontFamily:"'DM Mono', monospace", whiteSpace:"nowrap" }}>

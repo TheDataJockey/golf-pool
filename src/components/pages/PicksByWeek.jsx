@@ -22,23 +22,23 @@ export default function PicksByWeek({ tournaments, picks, baggers, m }) {
         .filter(t => picks.some(p => p.tournaments?.week_number === t.week_number))
         .sort((a,b) => b.week_number - a.week_number)
         .map(t => (
-          <div key={t.id} style={{ background:"rgba(0,51,141,0.08)", border:`1px solid ${BORDER}`, borderRadius:16, overflow:"hidden" }}>
+          <div key={t.id} style={{ background:"rgba(0,51,141,0.08)", border:`1px solid ${BORDER}`, borderRadius:16, overflow:"hidden", opacity: t.counts === false ? 0.45 : 1 }}>
             <div style={{ padding: m ? "12px 16px" : "14px 24px", borderBottom:`1px solid ${BORDER}`, background:"rgba(0,51,141,0.1)" }}>
               <div style={{ fontFamily:"'Playfair Display', serif", fontSize: m ? 14 : 15, color:BILLS_WHITE }}>{t.name}</div>
-              <div style={{ fontSize:11, color:"#64748b", marginTop:2 }}>Week {t.week_number} · {fmt(t.purse || 0)}</div>
+              <div style={{ fontSize:11, color:"#64748b", marginTop:2 }}>Week {t.week_number} · {fmt(t.purse || 0)}{t.counts === false ? " · doesn't count in this pool" : ""}</div>
             </div>
             <div style={{ padding:8 }}>
               {picks
                 .filter(p => p.tournaments?.week_number === t.week_number)
                 .sort((a,b) => Number(b.earnings || 0) - Number(a.earnings || 0))
                 .map((pick, i) => {
-                  const bagger = baggers.find(b => b.name === pick.baggers?.name);
-                  const bi     = baggers.findIndex(b => b.name === pick.baggers?.name);
+                  const bagger = baggers.find(b => b.name === pick.profiles?.name);
+                  const bi     = baggers.findIndex(b => b.name === pick.profiles?.name);
                   return (
                     <div key={pick.id} style={{ display:"flex", alignItems:"center", padding: m ? "8px 12px" : "10px 16px", borderRadius:8, gap:10, background: i === 0 ? "rgba(198,12,48,0.05)" : "transparent" }}>
                       <div style={{ width:20, fontFamily:"'DM Mono', monospace", fontSize:11, color: i === 0 ? BILLS_RED : "#475569" }}>#{i+1}</div>
                       {bagger && <Avatar bagger={bagger} size={26} i={bi} />}
-                      <div style={{ width: m ? 50 : 60, fontSize:13, color:BILLS_WHITE, fontWeight:500 }}>{pick.baggers?.name}</div>
+                      <div style={{ width: m ? 50 : 60, fontSize:13, color:BILLS_WHITE, fontWeight:500 }}>{pick.profiles?.name}</div>
                       <div style={{ flex:1, fontSize: m ? 12 : 13, color:"#64748b" }}>{pick.golfer_name}</div>
                       <div style={{ display:"flex", flexDirection:"column", alignItems:"flex-end", gap:2 }}>
                         <div style={{ fontFamily:"'DM Mono', monospace", fontSize: m ? 11 : 13, color: Number(pick.earnings || 0) > 500000 ? BILLS_RED : "#64748b" }}>

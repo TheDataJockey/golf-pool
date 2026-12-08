@@ -50,6 +50,7 @@ export default function ThisWeek({ tournaments, field, picks, m }) {
   });
   const display = current || upcoming;
   const isLive = !!current;
+  const doesNotCount = display?.counts === false;
 
   // This same "which tournament is the current pool event" lookup
   // is needed again below for the field table (to know who picked
@@ -81,7 +82,7 @@ export default function ThisWeek({ tournaments, field, picks, m }) {
       const pickedBy = currentWeek
         ? picks
             .filter(p => p.tournaments?.week_number === currentWeek.week_number && p.golfer_name?.toLowerCase() === player.player_name?.toLowerCase())
-            .map(p => p.baggers?.name)
+            .map(p => p.profiles?.name)
             .join(", ")
         : "";
       const fmtScore = (v) => v === null || v === undefined ? "" : v === 0 ? "E" : v > 0 ? `+${v}` : String(v);
@@ -136,6 +137,7 @@ export default function ThisWeek({ tournaments, field, picks, m }) {
                   {isLive ? "🔴 LIVE THIS WEEK" : `📅 COMING UP — WEEK ${display.week_number}`}
                 </div>
                 <div style={{ fontFamily:"'Playfair Display', serif", fontSize: m ? 18 : 22, color:BILLS_WHITE, marginBottom:4 }}>{display.name}</div>
+                {doesNotCount && <div style={{ fontSize:12, color:"#64748b", marginBottom:4 }}>doesn't count in this pool</div>}
                 <div style={{ fontSize:12, color:"#64748b" }}>
                   {display.course}{startDate && endDate ? ` · ${startDate} – ${endDate}` : ""}
                 </div>
@@ -207,7 +209,7 @@ export default function ThisWeek({ tournaments, field, picks, m }) {
                 const pickedBy = currentWeek
                   ? picks
                       .filter(p => p.tournaments?.week_number === currentWeek.week_number && p.golfer_name?.toLowerCase() === player.player_name?.toLowerCase())
-                      .map(p => p.baggers?.name)
+                      .map(p => p.profiles?.name)
                       .join(", ")
                   : "";
                 return { ...player, pickedBy };

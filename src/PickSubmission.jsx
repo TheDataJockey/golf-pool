@@ -18,9 +18,9 @@
 // ============================================================
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase.js";
-import { BILLS_RED, BILLS_WHITE, BG, BORDER, ADMIN_EMAIL } from "./lib/constants.js";
+import { BILLS_RED, BILLS_WHITE, BG, BORDER } from "./lib/constants.js";
 import { DemoBanner, DemoSignIn } from "./demo/DemoChrome.jsx";
-import { DEMO_ADMIN_EMAIL } from "./demo/identity.js";
+import { isCommissioner, normalizePool, selectCurrentPick, selectPoolPicks, slugFromUrl, upsertPick } from "./lib/pools.js";
 
 export default function PickSubmission() {
   // Who's picking, and for which tournament — filled in by loadData below
@@ -41,6 +41,8 @@ export default function PickSubmission() {
   // Signed-in email, if any. Saving a pick requires this to be the
   // bagger on the link, or the admin.
   const [sessionEmail, setSessionEmail] = useState(null);
+  const [myProfile, setMyProfile] = useState(null);
+  const [pool, setPool] = useState(null);
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
   const [authError, setAuthError] = useState("");
@@ -48,23 +50,62 @@ export default function PickSubmission() {
   // Loads everything this page needs: the tournament, the bagger,
   // this week's field, and the bagger's pick history — then decides
   // whether picking should be open or locked.
-  async function loadData(baggerId, weekNum) {
+  async function loadData(baggerId, weekNum, poolSlug) {
     try {
+      if (!baggerId || !weekNum || !poolSlug) { setStatus("error"); return; }
+
       const { data: t, error: tErr } = await supabase
         .from("tournaments")
         .select("*")
         .eq("week_number", weekNum)
         .single();
-
-      // .single() expects exactly one matching row — if the week
-      // number in the link doesn't match a real tournament, tErr
-      // will be set (or t will be empty), so we treat that as an
-      // invalid link rather than crashing.
       if (tErr || !t) { setStatus("error"); return; }
-      setTournament(t);
+
+      const { data: sessionData } = await supabase.auth.getSession();
+      const signedIn = !!sessionData.session?.user?.email;
+      // The link is often opened before sign-in. Membership can only be
+      // checked after that, so a signed-out visitor still sees the week.
+      if (!signedIn) {
+        setTournament(t);
+        setBagger({ id: baggerId, name: "" });
+        setPool(null);
+        setMyProfile(null);
+        const { data: f } = await supabase.from("weekly_field").select("*").order("owgr_rank", { ascending: true, nullsFirst: false });
+        setField(f || []);
+        const closed = t.picks_locked || (t.pick_deadline && new Date() > new Date(t.pick_deadline));
+        setStatus(closed ? "locked" : "open");
+        return;
+      }
+
+      await supabase.rpc("claim_profile", { p_name: null });
+      const { data: profileRows } = await supabase.from("my_profile").select("*");
+      const me = Array.isArray(profileRows) ? profileRows[0] : profileRows;
+      setMyProfile(me || null);
+
+      const { data: poolRows } = await supabase.from("v_my_pools").select("*");
+      let found = (poolRows || []).map(normalizePool).find(row => row.slug === poolSlug);
+      if (!found && me?.is_platform_admin && poolSlug) {
+        const { data: extra } = await supabase.from("pools").select("id, name, slug, season, status").eq("slug", poolSlug).single();
+        if (extra) found = normalizePool({ ...extra, pool_id: extra.id, pool_status: extra.status, role: "commissioner", membership_status: "active" });
+      }
+      if (!found) { setStatus("outsider"); return; }
+      const activeHere = found.membership_status === "active" || isCommissioner(found) || !!me?.is_platform_admin;
+      if (!activeHere) { setStatus("outsider"); return; }
+      setPool(found);
+
+      const { data: events } = await supabase.from("v_pool_events").select("*").eq("pool_id", found.id).eq("week_number", Number(weekNum));
+      const view = (events || [])[0];
+      const merged = {
+        ...t,
+        counts: view ? view.counts !== false : t.is_pool_event !== false,
+        pick_deadline: view?.pick_deadline ?? t.pick_deadline,
+        picks_locked: view ? !!view.locked : !!t.picks_locked,
+        is_open: view ? view.is_open : null,
+      };
+      setTournament(merged);
 
       const { data: b, error: bErr } = await supabase
-        .from("baggers_safe")
+        .from("profiles_safe")
         .select("id, name, email")
         .eq("id", baggerId)
         .single();
@@ -72,36 +113,20 @@ export default function PickSubmission() {
       if (bErr || !b) { setStatus("error"); return; }
       setBagger(b);
 
-      // Fetch the remaining three pieces of data at the same time
-      // (rather than one after another) since none of them depend
-      // on each other — this makes the page load noticeably faster.
       const [{ data: f }, { data: p }, { data: cp }] = await Promise.all([
         supabase.from("weekly_field").select("*").order("owgr_rank", { ascending: true, nullsFirst: false }),
-        supabase.from("picks").select("golfer_name").eq("bagger_id", baggerId),
-        supabase.from("picks").select("*").eq("bagger_id", baggerId).eq("tournament_id", t.id),
+        selectPoolPicks(supabase, found.id, baggerId),
+        selectCurrentPick(supabase, found.id, baggerId, t.id),
       ]);
 
       setField(f || []);
       setExistingPicks(p?.map(pick => pick.golfer_name.toLowerCase()) || []);
       if (cp?.[0]) setCurrentPick(cp[0]);
 
-      // Picking can be closed two ways: Kyle manually locks a
-      // tournament (picks_locked), or the deadline has simply passed.
-      if (t.picks_locked) {
-        setStatus("locked");
-        return;
-      }
-
-      if (t.pick_deadline) {
-        const deadline = new Date(t.pick_deadline);
-        const now = new Date();
-        if (now.toISOString() > deadline.toISOString()) {
-          setStatus("locked");
-          return;
-        }
-      }
-
-      setStatus("open");
+      const open = typeof merged.is_open === "boolean"
+        ? merged.is_open
+        : !(merged.picks_locked || (merged.pick_deadline && new Date() > new Date(merged.pick_deadline)));
+      setStatus(open ? "open" : "locked");
 
     } catch (err) {
       console.error("loadData error:", err);
@@ -118,21 +143,17 @@ export default function PickSubmission() {
     const params = new URLSearchParams(window.location.search);
     const baggerId = params.get("bagger");
     const weekNum = params.get("week");
-    // Load the link once. The session read has to finish first so a
-    // bagger who is already signed in can save without a second login.
+    const poolSlug = slugFromUrl(window.location.search);
     async function start() {
       const { data } = await supabase.auth.getSession();
       setSessionEmail(data.session?.user?.email?.toLowerCase() || null);
-      if (baggerId && weekNum) await loadData(baggerId, weekNum);
+      if (baggerId && weekNum && poolSlug) await loadData(baggerId, weekNum, poolSlug);
       else setStatus("error");
     }
     start();
   }, []);
 
-  // Demo mode treats the sample admin as the admin. A normal build
-  // keeps comparing against ADMIN_EMAIL exactly as before.
-  const adminEmail = (import.meta.env.VITE_DEMO_MODE === "true" ? DEMO_ADMIN_EMAIL : ADMIN_EMAIL).toLowerCase();
-  const isAdmin = sessionEmail === adminEmail;
+  const isAdmin = !!myProfile?.is_platform_admin || isCommissioner(pool);
   const isOwnBagger = !!(sessionEmail && bagger?.email && sessionEmail === bagger.email.toLowerCase());
   const canSubmit = isAdmin || isOwnBagger;
 
@@ -149,7 +170,7 @@ export default function PickSubmission() {
     }
     setSessionEmail(data.user?.email?.toLowerCase() || null);
     const params = new URLSearchParams(window.location.search);
-    await loadData(params.get("bagger"), params.get("week"));
+    await loadData(params.get("bagger"), params.get("week"), slugFromUrl(window.location.search));
   }
 
   // Saves the selected golfer as this bagger's pick for this
@@ -161,12 +182,12 @@ export default function PickSubmission() {
     if (!selectedGolfer || !bagger || !tournament || !canSubmit) return;
     setStatus("submitting");
 
-    const { error } = await supabase.from("picks").upsert({
+    const { error } = await upsertPick(supabase, pool.id, {
       bagger_id: bagger.id,
       tournament_id: tournament.id,
       golfer_name: selectedGolfer,
       earnings: 0,
-    }, { onConflict: "bagger_id,tournament_id" });
+    });
 
     if (error) {
       setMessage("Something went wrong. Please try again.");
@@ -198,6 +219,14 @@ export default function PickSubmission() {
     </div>
   );
 
+  if (status === "outsider") return (
+    <div style={{ minHeight: "100vh", background: BG, display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", gap: 16, padding: 24 }}>
+      <DemoBanner />
+      <div style={{ color: BILLS_WHITE, fontSize: 16, fontFamily: "'DM Sans', sans-serif" }}>You're not in this pool</div>
+      <a href="/" style={{ color: "#94a3b8", fontSize: 14 }}>Back to the app</a>
+    </div>
+  );
+
   if (status === "error") return (
     <div style={{ minHeight: "100vh", background: BG, display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", gap: 16, padding: 24 }}>
       <DemoBanner />
@@ -222,7 +251,7 @@ export default function PickSubmission() {
         <div style={{ background: "rgba(0,51,141,0.12)", border: `1px solid ${BORDER}`, borderRadius: 14, padding: "16px 20px", marginBottom: 20, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div>
             <div style={{ fontSize: 12, color: "#64748b", marginBottom: 4 }}>Submitting as</div>
-            <div style={{ fontSize: 18, color: BILLS_WHITE, fontWeight: 700, fontFamily: "'Playfair Display', serif" }}>{bagger?.name}</div>
+            <div style={{ fontSize: 18, color: BILLS_WHITE, fontWeight: 700, fontFamily: "'Playfair Display', serif" }}>{bagger?.name || "Sign in to submit"}</div>
           </div>
           <div style={{ textAlign: "right" }}>
             <div style={{ fontSize: 11, color: "#64748b", marginBottom: 4 }}>Deadline</div>
@@ -323,7 +352,7 @@ export default function PickSubmission() {
                   if (error) { setAuthError(error.message); return; }
                   setSessionEmail(data.user?.email?.toLowerCase() || null);
                   const params = new URLSearchParams(window.location.search);
-                  await loadData(params.get("bagger"), params.get("week"));
+                  await loadData(params.get("bagger"), params.get("week"), slugFromUrl(window.location.search));
                 }}
               />
             ) : (

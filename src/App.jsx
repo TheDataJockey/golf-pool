@@ -28,12 +28,16 @@
 
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase.js";
-import { BG, BG2, BORDER, BILLS_RED, BILLS_WHITE, NAV, ADMIN_EMAIL } from "./lib/constants.js";
+import { BG, BG2, BORDER, BILLS_RED, BILLS_WHITE, NAV } from "./lib/constants.js";
 import { DemoBanner, DemoSignIn } from "./demo/DemoChrome.jsx";
-import { DEMO_ADMIN_EMAIL } from "./demo/identity.js";
 import { tournamentEnd } from "./lib/scoring.js";
+import { canManagePool, membersForPool, mergePoolEvents, normalizePool, pickCurrentPool, selectPicks, selectPosts, slugFromUrl, withEventCounts } from "./lib/pools.js";
+import { clearJoinCode, POOL_STORAGE_KEY, readJoinCode } from "./lib/route.js";
 
 import Avatar from "./components/Avatar.jsx";
+import PoolSwitcher from "./components/PoolSwitcher.jsx";
+import JoinPool from "./components/JoinPool.jsx";
+import StartPoolSheet from "./components/StartPoolSheet.jsx";
 import ProfileModal from "./components/ProfileModal.jsx";
 import AdminPicksPanel from "./components/AdminPicksPanel.jsx";
 import AdminContestPanel from "./components/AdminContestPanel.jsx";
@@ -102,6 +106,18 @@ export default function App() {
   const [contestMembers, setContestMembers] = useState([]);
   const [contestPicks,   setContestPicks]   = useState([]);
 
+  // Which pool this login is looking at. The switcher is hidden
+  // until they belong to two or more.
+  const [myProfile,   setMyProfile]   = useState(null);
+  const [pools,       setPools]       = useState([]);
+  const [currentPool, setCurrentPool] = useState(null);
+  const [poolEvents,  setPoolEvents]  = useState([]);
+  const [roster,      setRoster]      = useState([]);
+  const [dataReady,   setDataReady]   = useState(false);
+  const [contestOnly, setContestOnly] = useState(false);
+  const [joinCode,    setJoinCode]    = useState(() => readJoinCode());
+  const [showStart,   setShowStart]   = useState(false);
+
   // ── Responsive listener ────────────────────────────────
   useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth <= 768);
@@ -160,72 +176,155 @@ export default function App() {
     return () => window.removeEventListener("beforeunload", handleUnload);
   }, []);
 
-  // Fetch all data once a session is established
+  // Claim the profile, then load this person's pools. Pool-scoped
+  // rows load in the effect below so a switch cannot mix two pools.
   useEffect(() => {
-    if (session) fetchData();
+    if (session) bootstrap();
+    else setDataReady(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session]);
 
-  // ── fetchData ──────────────────────────────────────────
-  // Fetches all tables in parallel. After loading, identifies
-  // the logged-in user by email and sets:
-  //   - loggedInBagger if they're in the main pool (baggers table)
-  //   - loggedInMember if they're only in the contest (contest_members)
-  //     In the contest-only case, redirects to the contest page.
-  async function fetchData() {
-    const [
-      { data: b },  // baggers
-      { data: p },  // picks (joined with baggers + tournaments)
-      { data: t },  // tournaments (ordered by week_number)
-      { data: f },  // weekly_field (ordered by OWGR rank)
-      { data: po }, // posts (newest first)
-      { data: cm }, // contest_members
-      { data: cp }, // contest_picks (joined with contest_members + tournaments)
-    ] = await Promise.all([
-      // baggers_safe / contest_members_safe hide email, birthday, GHIN,
-      // and equipment from everyone except that member and the admin.
-      supabase.from("baggers_safe").select("*"),
-      supabase.from("picks").select("*, baggers(name, avatar_url), tournaments(week_number, name)"),
+  useEffect(() => {
+    if (session && currentPool?.id) loadPool(currentPool);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, currentPool?.id]);
+
+  async function bootstrap() {
+    const { error: claimError } = await supabase.rpc("claim_profile", { p_name: null });
+    if (claimError) console.error(claimError);
+
+    const [{ data: profileRows }, { data: poolRows }, shared] = await Promise.all([
+      supabase.from("my_profile").select("*"),
+      supabase.from("v_my_pools").select("*"),
+      loadShared(),
+    ]);
+    const me = Array.isArray(profileRows) ? profileRows[0] : profileRows;
+    setMyProfile(me || null);
+    const mine = (poolRows || []).map(normalizePool);
+    setPools(mine);
+    const chosen = pickCurrentPool(
+      mine,
+      window.localStorage.getItem(POOL_STORAGE_KEY),
+      slugFromUrl(window.location.search),
+    );
+    if (chosen) window.localStorage.setItem(POOL_STORAGE_KEY, chosen.slug);
+    setCurrentPool(chosen);
+
+    if (!chosen) {
+      const userEmail = session?.user?.email;
+      let contestMember = null;
+      if (userEmail) {
+        const { data } = await supabase.from("contest_members_safe").select("*").eq("email", userEmail.toLowerCase()).single();
+        contestMember = data;
+      }
+      if (contestMember) {
+        setContestOnly(true);
+        setLoggedInMember(contestMember);
+        setLoggedInBagger(null);
+        setCurrentBagger(contestMember.name);
+        setPage("contest");
+      } else {
+        setContestOnly(false);
+      }
+    } else {
+      setContestOnly(false);
+    }
+    if (shared) { /* shared tables already stored */ }
+    setDataReady(true);
+  }
+
+  async function loadShared() {
+    const [t, f, cm, cp] = await Promise.all([
       supabase.from("tournaments").select("*").order("week_number"),
       supabase.from("weekly_field").select("*").order("owgr_rank", { ascending: true, nullsFirst: false }),
-      supabase.from("posts").select("*").order("created_at", { ascending: false }),
       supabase.from("contest_members_safe").select("*"),
       supabase.from("contest_picks").select("*, contest_members(name), tournaments(week_number, name)"),
     ]);
+    if (t.data) setTournaments(t.data);
+    if (f.data) setField(f.data);
+    if (cm.data) setContestMembers(cm.data);
+    if (cp.data) setContestPicks(cp.data);
+    return true;
+  }
 
-    if (b)  setBaggers(b);
-    if (p)  setPicks(p);
-    if (t)  setTournaments(t);
-    if (f)  setField(f);
-    if (po) setPosts(po);
-    if (cm) setContestMembers(cm);
-    if (cp) setContestPicks(cp);
+  async function loadPool(pool) {
+    const poolId = pool.id;
+    const [picksRes, postsRes, memberRes, eventsRes, profilesRes] = await Promise.all([
+      selectPicks(supabase, poolId),
+      selectPosts(supabase, poolId),
+      supabase.from("pool_memberships").select("profile_id, role, status").eq("pool_id", poolId),
+      supabase.from("v_pool_events").select("*").eq("pool_id", poolId),
+      supabase.from("profiles_safe").select("*"),
+    ]);
+    const { data: schedule } = await supabase.from("tournaments").select("*").order("week_number");
+    const merged = mergePoolEvents(schedule || tournaments, eventsRes.data || []);
+    setPoolEvents(merged);
+    if (schedule) setTournaments(schedule);
+    setPicks(withEventCounts(picksRes.data || [], merged));
+    setPosts(postsRes.data || []);
 
-    // Identify the logged-in user
-    const userEmail = session?.user?.email;
-    if (userEmail && b) {
-      const match = b.find(bagger =>
-        bagger.email?.toLowerCase() === userEmail.toLowerCase()
+    const manage = canManagePool(myProfile, pool);
+    const profiles = profilesRes.data || [];
+    const memberships = memberRes.data || [];
+    const byId = new Map(profiles.map(profile => [profile.id, profile]));
+    const full = memberships.map(membership => ({
+      ...(byId.get(membership.profile_id) || {}),
+      id: membership.profile_id,
+      role: membership.role,
+      membership_status: membership.status,
+      is_active: membership.status === "active",
+    }));
+    setRoster(full);
+    setBaggers(membersForPool(profiles, memberships, { includeInactive: manage }));
+
+    const self = profiles.find(profile => profile.id === myProfile?.id) || myProfile;
+    if (self) {
+      const inContest = (contestMembers || []).some(member =>
+        member.email && myProfile?.email && member.email.toLowerCase() === myProfile.email.toLowerCase()
       );
-      if (match) {
-        // Main pool member
-        setLoggedInBagger(match);
-        setCurrentBagger(match.name);
-        setLoggedInMember(match);
-      } else {
-        // Check if they're a contest-only member
-        const { data: cm2 } = await supabase
-          .from("contest_members_safe")
-          .select("*")
-          .eq("email", userEmail.toLowerCase())
-          .single();
-        if (cm2) {
-          setLoggedInMember(cm2);
-          setCurrentBagger(cm2.name);
-          setPage("contest");
-        }
-      }
+      const person = {
+        ...self,
+        ...myProfile,
+        pools: inContest ? ["main", "contest"] : ["main"],
+      };
+      setLoggedInBagger(person);
+      setLoggedInMember(person);
+      setCurrentBagger(person.name);
     }
+  }
+
+  async function fetchData() {
+    if (currentPool?.id) {
+      await loadShared();
+      await loadPool(currentPool);
+    } else if (session) {
+      await bootstrap();
+    }
+  }
+
+  function selectPool(pool) {
+    const next = normalizePool(pool);
+    setCurrentPool(next);
+    window.localStorage.setItem(POOL_STORAGE_KEY, next.slug);
+    const url = new URL(window.location.href);
+    url.searchParams.set("pool", next.slug);
+    window.history.replaceState({}, "", `${url.pathname}${url.search}`);
+  }
+
+  async function onJoined() {
+    clearJoinCode();
+    setJoinCode(null);
+    await bootstrap();
+  }
+
+  async function onPoolCreated(newId) {
+    setShowStart(false);
+    const { data: poolRows } = await supabase.from("v_my_pools").select("*");
+    const mine = (poolRows || []).map(normalizePool);
+    setPools(mine);
+    const created = mine.find(pool => pool.id === newId) || mine[mine.length - 1];
+    if (created) selectPool(created);
+    setPage("adminmembers");
   }
 
   // ── refreshLivePositions ───────────────────────────────
@@ -275,6 +374,10 @@ export default function App() {
     setLoggedInMember(null);
     setPicks([]);
     setContestPicks([]);
+    setPools([]);
+    setCurrentPool(null);
+    setMyProfile(null);
+    setDataReady(false);
     // Switching sample accounts in the demo should not leave the
     // visitor on an admin tab they can no longer see.
     if (import.meta.env.VITE_DEMO_MODE === "true") setPage("dashboard");
@@ -290,7 +393,7 @@ export default function App() {
     const { error } = await supabase.storage.from("avatars").upload(path, file, { upsert: true });
     if (error) { console.error("Upload error:", error); setUploadingAvatar(false); return; }
     const { data: { publicUrl } } = supabase.storage.from("avatars").getPublicUrl(path);
-    await supabase.from("baggers").update({ avatar_url: publicUrl }).eq("id", baggerId);
+    await supabase.from("profiles").update({ avatar_url: publicUrl }).eq("id", baggerId);
     setBaggers(prev => prev.map(b => b.id === baggerId ? { ...b, avatar_url: publicUrl } : b));
     setUploadingAvatar(false);
   }
@@ -298,7 +401,7 @@ export default function App() {
   // ── setEmojiAvatar ─────────────────────────────────────
   // Stores a single emoji string as the avatar_url for a bagger
   async function setEmojiAvatar(baggerId, emoji) {
-    await supabase.from("baggers").update({ avatar_url: emoji }).eq("id", baggerId);
+    await supabase.from("profiles").update({ avatar_url: emoji }).eq("id", baggerId);
     setBaggers(prev => prev.map(b => b.id === baggerId ? { ...b, avatar_url: emoji } : b));
   }
 
@@ -348,7 +451,6 @@ export default function App() {
     </div>
   );
 
-  // Login screen (unauthenticated)
   if (!session) return (
     <div style={{ minHeight:"100vh", background:BG, display:"flex", alignItems:"center", justifyContent:"center", flexDirection:"column", gap:24, padding: import.meta.env.VITE_DEMO_MODE === "true" ? "54px 20px 20px" : 20 }}>
       <DemoBanner />
@@ -402,6 +504,28 @@ export default function App() {
     </div>
   );
 
+  if (!dataReady) return (
+    <div style={{ minHeight:"100vh", background:BG, display:"flex", alignItems:"center", justifyContent:"center", color:"#64748b", fontFamily:"'DM Sans', sans-serif" }}>
+      Loading...
+    </div>
+  );
+
+  if (joinCode) return (
+    <JoinPool
+      supabase={supabase}
+      code={joinCode === "enter" ? "" : joinCode}
+      onJoined={onJoined}
+      onCancel={() => { clearJoinCode(); setJoinCode(null); }}
+    />
+  );
+
+  if (!currentPool && !contestOnly) return (
+    <JoinPool supabase={supabase} code="" onJoined={onJoined} />
+  );
+
+  const canCreate = !!(myProfile?.can_create_pools || myProfile?.is_platform_admin);
+  const managesPool = canManagePool(myProfile, currentPool);
+
   // ── Derived data shared by more than one screen ────────
   // activeBaggers: baggers who haven't been marked inactive by
   // Kyle (see AdminMembersPanel) — used wherever a list of
@@ -412,22 +536,20 @@ export default function App() {
   // weekNums: sorted list of week numbers that have any picks —
   // needed by both the persistent sidebar/header ("X/32 weeks")
   // and the Dashboard page, so it's computed once here.
-  const weekNums = [...new Set(picks.map(p => p.tournaments?.week_number))]
+  const weekNums = [...new Set(picks.filter(p => p.counts !== false).map(p => p.tournaments?.week_number))]
     .filter(Boolean)
     .sort((a, b) => a - b);
 
   const m = isMobile; // shorthand used throughout the JSX below
-  // Demo mode treats the sample admin as the admin. A normal build
-  // keeps comparing against ADMIN_EMAIL exactly as before.
-  const adminEmail = import.meta.env.VITE_DEMO_MODE === "true" ? DEMO_ADMIN_EMAIL : ADMIN_EMAIL;
   const demoOffset = import.meta.env.VITE_DEMO_MODE === "true" ? 34 : 0;
+  const seasonEvents = poolEvents.length ? poolEvents : tournaments;
 
-  // Which nav tabs the logged-in person can see: filtered by which
-  // pool(s) they belong to, and admin tabs hidden unless it's Kyle.
+  // "main" on a nav item means the season-pool screens. It is not a pool id.
   const visibleNav = NAV.filter(item => {
-    const userPools = loggedInBagger?.pools || loggedInMember?.pools || ["contest"];
+    const userPools = loggedInBagger?.pools || loggedInMember?.pools || (contestOnly ? ["contest"] : []);
     if (!item.pools.some(p => userPools.includes(p))) return false;
-    if (item.adminOnly && loggedInBagger?.email?.toLowerCase() !== adminEmail) return false;
+    if (item.platformOnly) return !!myProfile?.is_platform_admin;
+    if (item.adminOnly) return managesPool;
     return true;
   });
 
@@ -445,6 +567,8 @@ export default function App() {
           <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"10px 16px" }}>
             <img src="/Baggers_Logo.png" alt="Baggers Golf Pool" style={{ height:40 }} />
             <div style={{ display:"flex", alignItems:"center", gap:10 }}>
+              <PoolSwitcher pools={pools} current={currentPool} canCreate={canCreate} onSelect={selectPool} onStart={() => setShowStart(true)} />
+              <button onClick={() => setJoinCode("enter")} style={{ background:"transparent", border:"none", color:"#64748b", fontSize:11, cursor:"pointer", textDecoration:"underline" }}>Join</button>
               <div style={{ fontSize:11, color:"#64748b" }}>{weekNums.length}/32 wks</div>
               {(loggedInBagger || loggedInMember) && (
                 <button onClick={() => setShowProfile(true)}
@@ -497,10 +621,17 @@ export default function App() {
               </button>
             ))}
           </nav>
-          <div style={{ background:"rgba(0,51,141,0.2)", border:`1px solid ${BORDER}`, borderRadius:10, padding:"12px 14px", marginBottom:12 }}>
-            <div style={{ fontSize:10, color:BILLS_RED, letterSpacing:"0.1em", fontWeight:600, marginBottom:4 }}>2026 SEASON</div>
+            <div style={{ background:"rgba(0,51,141,0.2)", border:`1px solid ${BORDER}`, borderRadius:10, padding:"12px 14px", marginBottom:12 }}>
+            <div style={{ fontSize:10, color:BILLS_RED, letterSpacing:"0.1em", fontWeight:600, marginBottom:4 }}>{currentPool?.season || 2026} SEASON</div>
             <div style={{ fontSize:12, color:"#94a3b8" }}>{weekNums.length} of 32 weeks complete</div>
+            <div style={{ marginTop:8 }}>
+              <PoolSwitcher pools={pools} current={currentPool} canCreate={canCreate} onSelect={selectPool} onStart={() => setShowStart(true)} />
+            </div>
           </div>
+          <button onClick={() => setJoinCode("enter")} style={{ background:"transparent", border:"none", color:"#64748b", fontSize:12, cursor:"pointer", fontFamily:"'DM Sans', sans-serif", textDecoration:"underline", marginBottom:8, textAlign:"left" }}>Join with a code</button>
+          {canCreate && (
+            <button onClick={() => setShowStart(true)} style={{ background:"transparent", border:"none", color:"#64748b", fontSize:12, cursor:"pointer", fontFamily:"'DM Sans', sans-serif", textDecoration:"underline", marginBottom:8, textAlign:"left" }}>＋ Start a pool</button>
+          )}
           <button onClick={handleLogout} style={{ background:"transparent", border:`1px solid ${BORDER}`, borderRadius:10, padding:"9px 14px", color:"#475569", fontSize:13, cursor:"pointer", fontFamily:"'DM Sans', sans-serif" }}>Sign Out</button>
         </div>
       )}
@@ -515,6 +646,11 @@ export default function App() {
               {NAV.find(n => n.id === page)?.icon} {NAV.find(n => n.id === page)?.label}
             </h1>
             <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+              <PoolSwitcher pools={pools} current={currentPool} canCreate={canCreate} onSelect={selectPool} onStart={() => setShowStart(true)} />
+              <button onClick={() => setJoinCode("enter")} style={{ background:"transparent", border:"none", color:"#64748b", fontSize:12, cursor:"pointer", textDecoration:"underline" }}>Join with a code</button>
+              {canCreate && (
+                <button onClick={() => setShowStart(true)} style={{ background:"transparent", border:"none", color:"#64748b", fontSize:12, cursor:"pointer", textDecoration:"underline" }}>＋ Start a pool</button>
+              )}
               <div style={{ width:8, height:8, borderRadius:"50%", background:BILLS_RED }} />
               <span style={{ fontSize:12, color:"#64748b" }}>Season Active</span>
             </div>
@@ -522,27 +658,27 @@ export default function App() {
         )}
 
         {page === "dashboard" && (
-          <Dashboard baggers={baggers} activeBaggers={activeBaggers} picks={picks} tournaments={tournaments} weekNums={weekNums} m={m} />
+          <Dashboard baggers={baggers} activeBaggers={activeBaggers} picks={picks} tournaments={seasonEvents} weekNums={weekNums} m={m} />
         )}
 
         {page === "thisweek" && (
-          <ThisWeek tournaments={tournaments} field={field} picks={picks} m={m} />
+          <ThisWeek tournaments={seasonEvents} field={field} picks={picks} m={m} />
         )}
 
         {page === "mypick" && (
-          <MyPick tournaments={tournaments} field={field} picks={picks} baggers={baggers} loggedInBagger={loggedInBagger} supabase={supabase} fetchData={fetchData} m={m} />
+          <MyPick tournaments={seasonEvents} field={field} picks={picks} baggers={baggers} loggedInBagger={loggedInBagger} currentPool={currentPool} supabase={supabase} fetchData={fetchData} m={m} />
         )}
 
         {page === "picks" && (
-          <PicksByWeek tournaments={tournaments} picks={picks} baggers={baggers} m={m} />
+          <PicksByWeek tournaments={seasonEvents} picks={picks} baggers={baggers} m={m} />
         )}
 
         {page === "board" && (
-          <Board baggers={baggers} posts={posts} setPosts={setPosts} currentBagger={currentBagger} loggedInBagger={loggedInBagger} supabase={supabase} m={m} />
+          <Board baggers={baggers} posts={posts} setPosts={setPosts} currentBagger={currentBagger} loggedInBagger={loggedInBagger} currentPool={currentPool} supabase={supabase} m={m} />
         )}
 
         {page === "schedule" && (
-          <Schedule tournaments={tournaments} picks={picks} m={m} />
+          <Schedule tournaments={seasonEvents} picks={picks} m={m} />
         )}
 
         {page === "members" && (
@@ -562,7 +698,7 @@ export default function App() {
             for the current or upcoming tournament.
             Only visible when logged in as kjbialek@gmail.com.
         ══════════════════════════════════════════════ */}
-        {page === "admin" && loggedInBagger?.email?.toLowerCase() === adminEmail && (
+        {page === "admin" && managesPool && (
           <div style={{ display:"flex", flexDirection:"column", gap:16 }}>
 
             <div style={{ background:"rgba(198,12,48,0.08)", border:"1px solid rgba(198,12,48,0.25)", borderRadius:14, padding:"14px 20px", display:"flex", alignItems:"center", gap:12 }}>
@@ -608,6 +744,7 @@ export default function App() {
                   baggers={baggers}
                   picks={picks}
                   field={field}
+                  currentPool={currentPool}
                   supabase={supabase}
                   onPickSaved={fetchData}
                   m={m}
@@ -622,7 +759,7 @@ export default function App() {
             Lets Kyle enter Mookie's Pool picks and
             tiebreakers on behalf of any contest member.
         ══════════════════════════════════════════════ */}
-        {page === "admincontest" && loggedInBagger?.email?.toLowerCase() === adminEmail && (
+        {page === "admincontest" && !!myProfile?.is_platform_admin && (
           <div style={{ display:"flex", flexDirection:"column", gap:16 }}>
 
             <div style={{ background:"rgba(198,12,48,0.08)", border:"1px solid rgba(198,12,48,0.25)", borderRadius:14, padding:"14px 20px", display:"flex", alignItems:"center", gap:12 }}>
@@ -674,14 +811,20 @@ export default function App() {
             Manage baggers (main pool) and contest members.
             Toggle active/inactive, add new members.
         ══════════════════════════════════════════════ */}
-        {page === "adminmembers" && loggedInBagger?.email?.toLowerCase() === adminEmail && (
+        {page === "adminmembers" && managesPool && (
           <AdminMembersPanel
-            baggers={baggers}
+            baggers={roster}
             contestMembers={contestMembers}
             supabase={supabase}
             onSaved={fetchData}
             m={m}
+            currentPool={currentPool}
+            poolEvents={seasonEvents}
           />
+        )}
+
+        {showStart && (
+          <StartPoolSheet supabase={supabase} onCreated={onPoolCreated} onClose={() => setShowStart(false)} />
         )}
 
         {/* ── PROFILE MODAL ── */}

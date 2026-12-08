@@ -15,6 +15,7 @@
 // ============================================================
 import { useState } from "react";
 import { BORDER, BILLS_RED, BILLS_WHITE } from "../lib/constants.js";
+import { upsertPick } from "../lib/pools.js";
 import Avatar from "./Avatar.jsx";
 
 // Props (all passed down from App.jsx):
@@ -27,7 +28,7 @@ import Avatar from "./Avatar.jsx";
 //   onPickSaved — called after a successful save, so App.jsx can
 //                 re-fetch fresh data
 //   m           — true when viewing on a mobile-sized screen
-export default function AdminPicksPanel({ tournament, baggers, picks, field, supabase, onPickSaved, m }) {
+export default function AdminPicksPanel({ tournament, baggers, picks, field, currentPool, supabase, onPickSaved, m }) {
   const [selectedBagger,  setSelectedBagger]  = useState(null);
   const [adminPickSearch, setAdminPickSearch] = useState("");
   const [adminSelected,   setAdminSelected]   = useState("");
@@ -36,7 +37,7 @@ export default function AdminPicksPanel({ tournament, baggers, picks, field, sup
 
   // Does the selected bagger already have a pick in for THIS week?
   const existingPick = selectedBagger
-    ? picks.find(p => p.baggers?.name === selectedBagger.name && p.tournaments?.week_number === tournament.week_number)
+    ? picks.find(p => p.profiles?.name === selectedBagger.name && p.tournaments?.week_number === tournament.week_number)
     : null;
 
   // Each bagger can only pick a given golfer ONCE per season, so we
@@ -48,7 +49,7 @@ export default function AdminPicksPanel({ tournament, baggers, picks, field, sup
     (str || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
   const priorUsed = selectedBagger
     ? picks
-        .filter(p => p.baggers?.name === selectedBagger.name && p.tournaments?.week_number !== tournament.week_number)
+        .filter(p => p.profiles?.name === selectedBagger.name && p.tournaments?.week_number !== tournament.week_number)
         .map(p => normalizeForCompare(p.golfer_name))
     : [];
 
@@ -61,13 +62,13 @@ export default function AdminPicksPanel({ tournament, baggers, picks, field, sup
     setSaving(true);
     setSavedMsg("");
     const fieldPlayer = field.find(p => p.player_name === adminSelected);
-    const { error } = await supabase.from("picks").upsert({
+    const { error } = await upsertPick(supabase, currentPool.id, {
       bagger_id:     selectedBagger.id,
       tournament_id: tournament.id,
       golfer_name:   adminSelected,
       datagolf_name: fieldPlayer?.datagolf_name || null,
       earnings:      0,
-    }, { onConflict: "bagger_id,tournament_id" });
+    });
     if (!error) {
       await onPickSaved();
       setSavedMsg(`✅ ${selectedBagger.name}'s pick saved: ${adminSelected}`);
@@ -101,7 +102,7 @@ export default function AdminPicksPanel({ tournament, baggers, picks, field, sup
         </div>
         <div style={{ padding:12, display:"flex", flexWrap:"wrap", gap:8 }}>
           {baggers.map((b) => {
-            const theirPick = picks.find(p => p.baggers?.name === b.name && p.tournaments?.week_number === tournament.week_number);
+            const theirPick = picks.find(p => p.profiles?.name === b.name && p.tournaments?.week_number === tournament.week_number);
             const isSelected = selectedBagger?.id === b.id;
             return (
               <button key={b.id}
@@ -228,7 +229,7 @@ export default function AdminPicksPanel({ tournament, baggers, picks, field, sup
           </span>
         </div>
         {baggers.map((b, i) => {
-          const theirPick = picks.find(p => p.baggers?.name === b.name && p.tournaments?.week_number === tournament.week_number);
+          const theirPick = picks.find(p => p.profiles?.name === b.name && p.tournaments?.week_number === tournament.week_number);
           return (
             <div key={b.id} style={{ display:"flex", alignItems:"center", padding:"10px 18px", borderBottom:`1px solid rgba(0,51,141,0.06)`, background: i % 2 === 0 ? "rgba(255,255,255,0.01)" : "transparent", gap:10 }}>
               <Avatar bagger={b} size={26} i={i} />
