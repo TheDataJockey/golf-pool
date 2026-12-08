@@ -97,9 +97,7 @@ export const NAV = [
   { id: "adminmembers", label: "Admin Members", icon: "👤", pools: ["main"], adminOnly: true },
 ];
 
-// Kyle's email — the only account that can see the 3 admin tabs.
-// This is a FRONT-END-ONLY check (it just hides the tabs in the
-// browser). Supabase's own Row Level Security rules are the real
-// security boundary that stops other accounts from writing admin
-// data even if they somehow got to an admin screen.
+// Kyle's email — the only admin. The nav uses this to hide the admin
+// tabs. The database check is private.is_admin(), which reads the same
+// address from the auth JWT. Changing the admin means updating both.
 export const ADMIN_EMAIL = "kjbialek@gmail.com";

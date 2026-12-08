@@ -3,8 +3,7 @@
 // ------------------------------------------------------------
 // A simple message board where members can post trash talk,
 // pick alerts, or news. Supports:
-//   - @mention autocomplete (emails the tagged person via the
-//     send-tag-notification Edge Function)
+//   - @mention autocomplete (inserts @Name into the post)
 //   - photo attachments (uploaded to Supabase Storage)
 //   - emoji reactions
 //   - a full-screen "lightbox" view when you click a post's photo
@@ -117,27 +116,13 @@ export default function Board({ baggers, posts, setPosts, currentBagger, loggedI
           {showMentionDropdown && (
             <div style={{ position:"absolute", top:"100%", left:0, right:0, background:BG2, border:`1px solid ${BORDER}`, borderRadius:10, zIndex:100, overflow:"hidden", marginTop:4 }}>
               {mentionMatches.map(b => (
-                <div key={b.name} onClick={async () => {
+                <div key={b.name} onClick={() => {
                   // Replace the partial "@quer" the user typed with the
                   // full "@FullName " in the textarea.
                   const lastAtIndex = newPost.lastIndexOf("@");
                   const newText = newPost.slice(0, lastAtIndex) + `@${b.name} `;
                   setNewPost(newText);
                   setShowMentionDropdown(false);
-                  // Email the tagged person via a Supabase Edge Function
-                  // (fire-and-forget — we don't wait on or check the result).
-                  await fetch("https://iijfldracspwgezcwhtg.supabase.co/functions/v1/send-tag-notification", {
-                    method: "POST",
-                    headers: {
-                      "Authorization": `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
-                      "Content-Type": "application/json",
-                    },
-                    body: JSON.stringify({
-                      tagged_name: b.name,
-                      posted_by:   currentBagger,
-                      content:     newText,
-                    }),
-                  });
                 }}
                   style={{ padding:"10px 16px", cursor:"pointer", display:"flex", alignItems:"center", gap:10, borderBottom:`1px solid ${BORDER}` }}
                   onMouseEnter={e => e.currentTarget.style.background = "rgba(198,12,48,0.1)"}
