@@ -193,11 +193,12 @@ Every other tournament field (dates, purse, deadline) is still set directly in S
 editor, same as before.
 
 **If the toggle appears to select an option and then snap back to "Original":** Row Level Security
-is almost certainly blocking the write. Every other write in this app goes through tables (`picks`,
-`contest_picks`, `posts`, etc.) that already have an UPDATE/INSERT policy for logged-in users —
-`tournaments` never needed one before this feature, since nothing in the app wrote to it until now.
-Run this once in the Supabase SQL editor to allow it, scoped to just this one column so members
-still can't rewrite tournament dates/purse/deadlines through the app:
+is almost certainly blocking the write. The scoring-method column grant below is already applied
+on the live database. Pick and member writes are a separate set of rules in
+`supabase/migrations/20261208143000_phase0_security.sql` — do not add an `anon` insert or update
+policy on `picks` or `contest_picks`. If the scoring toggle is blocked on a fresh database, run
+this once in the Supabase SQL editor, scoped to just this one column so members still can't
+rewrite tournament dates, purse, or deadlines:
 
 ```sql
 CREATE POLICY "Members can update contest scoring method"
@@ -230,9 +231,12 @@ A few small server-side functions live in `supabase/functions/`, deployed separa
 web app (they're not part of `npm run build`):
 
 - `get-field` — pulls the current tournament field + world rankings from the Datagolf API
-- `get-live-positions` — refreshes live leaderboard positions during a tournament
+- `get-live-positions` — refreshes live leaderboard positions during a tournament. The copy in this repo is still the empty starter function; the live project has the real one.
 - `send-pick-request` — emails baggers their weekly pick-submission link
 - `send-weekly-results` — (not yet implemented)
+- `sync-earnings` — writes official earnings and finishes onto picks after an event
+- `sync-schedule` — older earnings sync, kept so the repo matches what is deployed
+- `send-tag-notification` and `send-admin-notification` — disabled in this repo. Both are still deployed on the live project and should not be deleted until the owner says so.
 
 ## Testing
 

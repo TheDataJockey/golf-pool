@@ -173,34 +173,47 @@ describe("demo client", () => {
   });
 
   it("saves a pick in memory, replaces it, and forgets it in a fresh client", async () => {
-    const client = createDemoClient();
-    const member = baggers.find(b => b.email === DEMO_MEMBER_EMAIL);
-    const open = tournaments.find(t => t.week_number === DEMO_OPEN_WEEK);
-    const first = await client.from("picks").upsert({
-      bagger_id: member.id,
-      tournament_id: open.id,
-      golfer_name: "Wyndham Clark",
-      earnings: 0,
-    }, { onConflict: "bagger_id,tournament_id" });
-    expect(first.error).toBeNull();
-    await client.from("picks").upsert({
-      bagger_id: member.id,
-      tournament_id: open.id,
-      golfer_name: "Scottie Scheffler",
-      earnings: 0,
-    }, { onConflict: "bagger_id,tournament_id" });
-    const { data } = await client.from("picks").select("*").eq("bagger_id", member.id).eq("tournament_id", open.id);
-    expect(data).toHaveLength(1);
-    expect(data[0].golfer_name).toBe("Scottie Scheffler");
+    const RealDate = Date;
+    installDemoClock(DEMO_NOW);
+    try {
+      const client = createDemoClient();
+      await client.auth.signInWithPassword({ email: DEMO_MEMBER_EMAIL, password: "demo" });
+      const member = baggers.find(b => b.email === DEMO_MEMBER_EMAIL);
+      const open = tournaments.find(t => t.week_number === DEMO_OPEN_WEEK);
+      const first = await client.from("picks").upsert({
+        bagger_id: member.id,
+        tournament_id: open.id,
+        golfer_name: "Wyndham Clark",
+        earnings: 5000,
+        finish_position: 1,
+      }, { onConflict: "bagger_id,tournament_id" });
+      expect(first.error).toBeNull();
+      await client.from("picks").upsert({
+        bagger_id: member.id,
+        tournament_id: open.id,
+        golfer_name: "Scottie Scheffler",
+        earnings: 9000,
+      }, { onConflict: "bagger_id,tournament_id" });
+      const { data } = await client.from("picks").select("*").eq("bagger_id", member.id).eq("tournament_id", open.id);
+      expect(data).toHaveLength(1);
+      expect(data[0].golfer_name).toBe("Scottie Scheffler");
+      expect(data[0].earnings).toBe(0);
+      expect(data[0].finish_position).toBeNull();
 
-    const fresh = createDemoClient();
-    const again = await fresh.from("picks").select("*").eq("bagger_id", member.id).eq("tournament_id", open.id);
-    expect(again.data).toHaveLength(0);
+      const fresh = createDemoClient();
+      const again = await fresh.from("picks").select("*").eq("bagger_id", member.id).eq("tournament_id", open.id);
+      expect(again.data).toHaveLength(0);
+    } finally {
+      globalThis.Date = RealDate;
+    }
   });
 
   it("returns updated rows from update().select() and signs in only the two sample people", async () => {
     const client = createDemoClient();
+    await client.auth.signInWithPassword({ email: DEMO_MEMBER_EMAIL, password: "demo" });
     const open = tournaments.find(t => t.week_number === DEMO_OPEN_WEEK);
+    const blocked = await client.from("tournaments").update({ purse: 1 }).eq("id", open.id).select();
+    expect(blocked.error).toBeTruthy();
     const { data, error } = await client
       .from("tournaments")
       .update({ contest_scoring_method: "standard_bet" })
@@ -209,6 +222,7 @@ describe("demo client", () => {
     expect(error).toBeNull();
     expect(data).toHaveLength(1);
     expect(data[0].contest_scoring_method).toBe("standard_bet");
+    await client.auth.signOut();
 
     const rejected = await client.auth.signInWithPassword({ email: "someone@example.com", password: "nope" });
     expect(rejected.error).toBeTruthy();
@@ -220,6 +234,68 @@ describe("demo client", () => {
     expect(admin.data.session.user.email).toBe(DEMO_ADMIN_EMAIL);
     const reset = await client.auth.resetPasswordForEmail(DEMO_MEMBER_EMAIL);
     expect(reset.error.message).toMatch(/does not send email/);
+  });
+
+  it("hides private columns on the safe views except for the viewer and the admin", async () => {
+    const client = createDemoClient();
+    const hidden = await client.from("baggers_safe").select("*");
+    expect(hidden.data.every(row => row.email == null && row.dob == null && row.ghin_number == null && row.driver == null)).toBe(true);
+    expect(hidden.data.every(row => row.name && row.id)).toBe(true);
+
+    await client.auth.signInWithPassword({ email: DEMO_MEMBER_EMAIL, password: "demo" });
+    const asMember = await client.from("baggers_safe").select("*");
+    const mine = asMember.data.find(row => row.name === "Casey Morgan");
+    const other = asMember.data.find(row => row.name === "Riley Chen");
+    expect(mine.email).toBe(DEMO_MEMBER_EMAIL);
+    expect(mine.ghin_number).toBe("9001001");
+    expect(mine.dob).toBeTruthy();
+    expect(other.email).toBeNull();
+    expect(other.ghin_number).toBeNull();
+    expect(other.driver).toBeNull();
+
+    const lookup = await client.from("baggers_safe").select("id, name, email").eq("email", DEMO_MEMBER_EMAIL).single();
+    expect(lookup.error).toBeNull();
+    expect(lookup.data.name).toBe("Casey Morgan");
+    const missed = await client.from("contest_members_safe").select("*").eq("email", "riley.chen@example.com");
+    expect(missed.data).toHaveLength(0);
+
+    await client.auth.signOut();
+    await client.auth.signInWithPassword({ email: DEMO_ADMIN_EMAIL, password: "demo" });
+    const asAdmin = await client.from("baggers_safe").select("email");
+    expect(asAdmin.data.every(row => row.email?.endsWith("@example.com"))).toBe(true);
+    const contest = await client.from("contest_members_safe").select("*");
+    expect(contest.data.find(row => row.name === "Parker Walsh").email).toBe("parker.walsh@example.com");
+    expect(contest.data.find(row => row.name === "Parker Walsh").ghin_number).toBe("9001011");
+  });
+
+  it("lets a member change an open pick and blocks a closed one", async () => {
+    const RealDate = Date;
+    installDemoClock(DEMO_NOW);
+    try {
+      const client = createDemoClient();
+      await client.auth.signInWithPassword({ email: DEMO_MEMBER_EMAIL, password: "demo" });
+      const member = baggers.find(b => b.email === DEMO_MEMBER_EMAIL);
+      const closed = tournaments.find(t => t.week_number === 1);
+      const closedWrite = await client.from("picks").upsert({
+        bagger_id: member.id,
+        tournament_id: closed.id,
+        golfer_name: "Someone Else",
+        earnings: 0,
+      }, { onConflict: "bagger_id,tournament_id" });
+      expect(closedWrite.error?.message).toMatch(/closed/);
+
+      await client.auth.signOut();
+      await client.auth.signInWithPassword({ email: DEMO_ADMIN_EMAIL, password: "demo" });
+      const adminWrite = await client.from("picks").upsert({
+        bagger_id: member.id,
+        tournament_id: closed.id,
+        golfer_name: "Wyndham Clark",
+        earnings: 10,
+      }, { onConflict: "bagger_id,tournament_id" });
+      expect(adminWrite.error).toBeNull();
+    } finally {
+      globalThis.Date = RealDate;
+    }
   });
 
   it("does not call the network for a blocked host", () => {

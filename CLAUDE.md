@@ -54,15 +54,17 @@ All Supabase calls are still made directly from inside components with the share
 
 ### Admin
 
-Admin tabs (`admin`, `admincontest`, `adminmembers` in `NAV`) are gated purely client-side by `ADMIN_EMAIL` (`kjbialek@gmail.com`, in `src/lib/constants.js`) compared against the logged-in Supabase Auth session email — there is no server-side role check beyond whatever Postgres RLS policies exist in Supabase itself.
+Admin tabs (`admin`, `admincontest`, `adminmembers` in `NAV`) are hidden in the browser by comparing the session email to `ADMIN_EMAIL` (`kjbialek@gmail.com`, in `src/lib/constants.js`). The database enforces the same address with `private.is_admin()` in `supabase/migrations/20261208143000_phase0_security.sql`. Member directories are `baggers_safe` and `contest_members_safe`; those views are what the app reads.
 
 ### Supabase Edge Functions (`supabase/functions/`)
 
 Deno functions, each with its own `deno.json` and `.npmrc`, deployed independently of the Vite app (not built by `npm run build`):
 - `get-field` — pulls the current tournament field + OWGR rankings from the Datagolf API, upserts into `weekly_field`. Fully implemented.
-- `get-live-positions` — intended to refresh live leaderboard positions into `weekly_field.current_position` (called by `App.jsx`'s `refreshLivePositions`, polled every 60s while the Mookie's Pool tab is open). **Still the unmodified Supabase function template ("Hello from Functions!") — not implemented**, despite the frontend already depending on it. Don't assume round-by-round or hole-by-hole live scoring exists anywhere in this codebase — it doesn't yet.
+- `get-live-positions` — the file in this repo is still the unmodified template. The live project has a real implementation that writes `weekly_field` and `picks.finish_position` with the service role. `App.jsx` polls it every 60s while Mookie's Pool is open.
 - `send-pick-request` — emails all baggers a pick-submission link via Resend, for the next unlocked tournament.
 - `send-weekly-results` — currently the unmodified template; not implemented.
+- `sync-earnings` and `sync-schedule` — production earnings jobs, copied into the repo. They use the service role, which the pick trigger treats as a trusted writer.
+- `send-tag-notification` and `send-admin-notification` — disabled entrypoints in this repo (`enabled = false`). The live project still has them deployed with JWT verification off. Do not delete those live functions unless the owner asks. The Board no longer calls the tag mailer.
 
 Local dev / config for these lives in `supabase/config.toml`. Secrets (`DATAGOLF_API_KEY`, `RESEND_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) are Edge Function environment variables in Supabase, not in the repo's `.env`.
 

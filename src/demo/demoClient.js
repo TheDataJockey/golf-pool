@@ -18,6 +18,20 @@ import contestPickRows from "./fixtures/contest_picks.json";
 import postRows from "./fixtures/posts.json";
 import { DEMO_ADMIN_EMAIL, DEMO_MEMBER_EMAIL } from "./identity.js";
 
+// Same columns the database views blank out for everyone except the
+// signed-in person and the admin.
+const PRIVATE_COLUMNS = [
+  "email", "dob", "ghin_number",
+  "driver", "fairway_wood", "irons", "putter", "golf_ball",
+  "shirt_brands", "pant_brands", "shoe_brands", "weather_gear_brands",
+  "custom_shirt", "custom_pant", "custom_shoe", "custom_weather",
+];
+
+const SAFE_SOURCE = {
+  baggers_safe: "baggers",
+  contest_members_safe: "contest_members",
+};
+
 const RELATIONS = {
   picks: {
     baggers: { fk: "bagger_id", table: "baggers" },
@@ -91,9 +105,11 @@ function initialStore() {
 }
 
 class Query {
-  constructor(store, table) {
+  constructor(store, table, authState) {
     this.store = store;
-    this.table = table;
+    this.authState = authState;
+    this.safe = Object.prototype.hasOwnProperty.call(SAFE_SOURCE, table);
+    this.table = this.safe ? SAFE_SOURCE[table] : table;
     this.op = "select";
     this.selectSpec = "*";
     this.filters = [];
@@ -159,9 +175,130 @@ class Query {
     return this.cached.then(resolve, reject);
   }
 
-  matching() {
+  viewerEmail() {
+    return this.authState.session?.user?.email?.toLowerCase() || "";
+  }
+
+  isDemoAdmin() {
+    return this.viewerEmail() === DEMO_ADMIN_EMAIL;
+  }
+
+  // Mirrors baggers_safe / contest_members_safe: the row is still there,
+  // but email, birthday, GHIN, and equipment are null unless this viewer
+  // is that person or the sample admin.
+  redact(row) {
+    if (!this.safe) return row;
+    const email = (row.email || "").toLowerCase();
+    const viewer = this.viewerEmail();
+    if (this.isDemoAdmin() || (email && viewer && email === viewer)) return { ...row };
+    const copy = { ...row };
+    for (const column of PRIVATE_COLUMNS) copy[column] = null;
+    return copy;
+  }
+
+  readRows() {
     const rows = this.store[this.table] || [];
+    return this.safe ? rows.map(row => this.redact(row)) : rows;
+  }
+
+  matching() {
+    const rows = this.op === "select" ? this.readRows() : (this.store[this.table] || []);
     return rows.filter(row => this.filters.every(filter => same(row[filter.column], filter.value)));
+  }
+
+  picksAreOpen(tournamentId) {
+    const tournament = (this.store.tournaments || []).find(row => same(row.id, tournamentId));
+    if (!tournament || tournament.picks_locked) return false;
+    if (!tournament.pick_deadline) return true;
+    return new Date(tournament.pick_deadline).getTime() > Date.now();
+  }
+
+  ownBaggerId() {
+    const email = this.viewerEmail();
+    return (this.store.baggers || []).find(row => (row.email || "").toLowerCase() === email)?.id || null;
+  }
+
+  ownContestId() {
+    const email = this.viewerEmail();
+    return (this.store.contest_members || []).find(row => (row.email || "").toLowerCase() === email)?.id || null;
+  }
+
+  // Member pick writes follow the database rules: your own row, and only
+  // while the deadline is still open. The sample admin can write any row.
+  guardPickWrite(row, existing) {
+    if (this.isDemoAdmin()) return null;
+    if (!this.viewerEmail()) return "Sign in to save a pick.";
+    const baggerId = row.bagger_id ?? existing?.bagger_id;
+    if (!same(baggerId, this.ownBaggerId())) return "You can only change your own pick.";
+    const tournamentId = row.tournament_id ?? existing?.tournament_id;
+    if (!this.picksAreOpen(tournamentId)) return "Picks are closed for this tournament.";
+    return null;
+  }
+
+  guardContestWrite(row, existing) {
+    if (this.isDemoAdmin()) return null;
+    if (!this.viewerEmail()) return "Sign in to save a pick.";
+    const memberId = row?.member_id ?? existing?.member_id;
+    if (!same(memberId, this.ownContestId())) return "You can only change your own contest picks.";
+    const tournamentId = row?.tournament_id ?? existing?.tournament_id;
+    if (!this.picksAreOpen(tournamentId)) return "Picks are closed for this tournament.";
+    return null;
+  }
+
+  denyWrite(row, existing) {
+    if (this.table === "picks") return this.guardPickWrite(row, existing);
+    if (this.table === "contest_picks") return this.guardContestWrite(row, existing);
+    if (this.table === "baggers" || this.table === "contest_members") {
+      if (this.isDemoAdmin()) return null;
+      if (!existing) return "Only an admin can add members.";
+      const ownId = this.table === "baggers" ? this.ownBaggerId() : this.ownContestId();
+      if (same(existing.id, ownId)) {
+        if ("is_active" in row || "pools" in row || "created_at" in row) {
+          return "Only an admin can change membership.";
+        }
+        return null;
+      }
+      const extra = Object.keys(row).filter(key => key !== "avatar_url");
+      if (extra.length > 0) return "You can only edit your own profile.";
+      return null;
+    }
+    return null;
+  }
+
+  denyDelete(row) {
+    if (this.table === "contest_picks") return this.guardContestWrite(null, row);
+    return null;
+  }
+
+  // Members may change the scoring method. Every other tournament
+  // column stays as stored unless the sample admin is signed in.
+  denyUpdate(payload) {
+    if (this.table !== "tournaments" || this.isDemoAdmin()) return null;
+    if (!this.viewerEmail()) return "Sign in to change the scoring method.";
+    const keys = Object.keys(payload || {});
+    if (keys.some(key => key !== "contest_scoring_method")) {
+      return "Only an admin can change tournament details.";
+    }
+    const method = payload.contest_scoring_method;
+    if (method != null && method !== "original" && method !== "standard_bet") {
+      return "Unknown contest scoring method.";
+    }
+    return null;
+  }
+
+  // A member's new pick does not get to invent earnings or a finish.
+  // Changing an existing pick keeps the result columns already stored.
+  prepareWrite(row, existing) {
+    if (this.table !== "picks" || this.isDemoAdmin()) return row;
+    if (!existing) {
+      row.earnings = 0;
+      row.finish_position = null;
+      return row;
+    }
+    row.earnings = existing.earnings;
+    row.finish_position = existing.finish_position;
+    row.submitted_at = existing.submitted_at;
+    return row;
   }
 
   project(row) {
@@ -231,19 +368,28 @@ class Query {
 
     if (this.op === "insert") {
       const incoming = Array.isArray(this.payload) ? this.payload : [this.payload];
-      const inserted = incoming.map(row => {
-        const copy = { ...row };
+      const inserted = [];
+      for (const row of incoming) {
+        const denied = this.denyWrite(row, null);
+        if (denied) return { data: null, error: { message: denied } };
+        const copy = this.prepareWrite({ ...row }, null);
         if (!copy.id) copy.id = globalThis.crypto.randomUUID();
         if (!copy.created_at) copy.created_at = new Date().toISOString();
-        return copy;
-      });
+        inserted.push(copy);
+      }
       this.store[this.table].push(...inserted);
       return { data: this.returning ? inserted.map(row => this.project(row)) : null, error: null };
     }
 
     if (this.op === "update") {
+      const denied = this.denyUpdate(this.payload);
+      if (denied) return { data: null, error: { message: denied } };
       const matches = this.matching();
-      for (const row of matches) Object.assign(row, this.payload);
+      for (const row of matches) {
+        const rowDenied = this.denyWrite(this.payload, row);
+        if (rowDenied) return { data: null, error: { message: rowDenied } };
+        Object.assign(row, this.prepareWrite({ ...this.payload }, row));
+      }
       return { data: this.returning ? matches.map(row => this.project(row)) : null, error: null };
     }
 
@@ -255,12 +401,16 @@ class Query {
         const index = keys.length
           ? this.store[this.table].findIndex(existing => keys.every(key => same(existing[key], row[key])))
           : -1;
-        if (index >= 0) {
-          const keptId = this.store[this.table][index].id;
-          this.store[this.table][index] = { ...this.store[this.table][index], ...row, id: keptId };
-          written.push(this.store[this.table][index]);
+        const existing = index >= 0 ? this.store[this.table][index] : null;
+        const denied = this.denyWrite(row, existing);
+        if (denied) return { data: null, error: { message: denied } };
+        if (existing) {
+          const keptId = existing.id;
+          const next = { ...existing, ...this.prepareWrite({ ...row }, existing), id: keptId };
+          this.store[this.table][index] = next;
+          written.push(next);
         } else {
-          const copy = { ...row };
+          const copy = this.prepareWrite({ ...row }, null);
           if (!copy.id) copy.id = globalThis.crypto.randomUUID();
           if (!copy.created_at) copy.created_at = new Date().toISOString();
           this.store[this.table].push(copy);
@@ -271,8 +421,13 @@ class Query {
     }
 
     if (this.op === "delete") {
-      const matches = new Set(this.matching());
-      this.store[this.table] = this.store[this.table].filter(row => !matches.has(row));
+      const matches = this.matching();
+      for (const row of matches) {
+        const denied = this.denyDelete(row);
+        if (denied) return { data: null, error: { message: denied } };
+      }
+      const doomed = new Set(matches);
+      this.store[this.table] = this.store[this.table].filter(row => !doomed.has(row));
       return { data: null, error: null };
     }
 
@@ -280,8 +435,7 @@ class Query {
   }
 }
 
-function createAuth(store) {
-  let session = null;
+function createAuth(store, authState) {
   const listeners = new Set();
 
   function emit(event, next) {
@@ -290,7 +444,7 @@ function createAuth(store) {
 
   return {
     async getSession() {
-      return { data: { session }, error: null };
+      return { data: { session: authState.session }, error: null };
     },
     onAuthStateChange(callback) {
       listeners.add(callback);
@@ -306,12 +460,12 @@ function createAuth(store) {
           error: { message: "Demo mode only signs in as the sample member or the sample admin." },
         };
       }
-      session = { user: { id: person.id, email: person.email } };
-      emit("SIGNED_IN", session);
-      return { data: { user: session.user, session }, error: null };
+      authState.session = { user: { id: person.id, email: person.email } };
+      emit("SIGNED_IN", authState.session);
+      return { data: { user: authState.session.user, session: authState.session }, error: null };
     },
     async signOut() {
-      session = null;
+      authState.session = null;
       emit("SIGNED_OUT", null);
       return { error: null };
     },
@@ -319,7 +473,7 @@ function createAuth(store) {
       return { data: { session: null }, error: { message: "Password reset isn't available in the demo." } };
     },
     async updateUser() {
-      return { data: { user: session?.user || null }, error: null };
+      return { data: { user: authState.session?.user || null }, error: null };
     },
     async resetPasswordForEmail() {
       return { data: {}, error: { message: "Demo mode does not send email." } };
@@ -355,11 +509,12 @@ function createStorage() {
 
 export function createDemoClient() {
   const store = initialStore();
+  const authState = { session: null };
   return {
     from(table) {
-      return new Query(store, table);
+      return new Query(store, table, authState);
     },
-    auth: createAuth(store),
+    auth: createAuth(store, authState),
     storage: createStorage(),
   };
 }

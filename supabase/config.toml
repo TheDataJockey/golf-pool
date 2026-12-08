@@ -42,3 +42,28 @@ entrypoint = "./functions/get-live-positions/index.ts"
 # Specifies static files to be bundled with the function. Supports glob patterns.
 # For example, if you want to serve static HTML pages in your function:
 # static_files = [ "./functions/get-live-positions/*.html" ]
+
+# Production copies of the earnings jobs. Not deployed by this change.
+[functions.sync-earnings]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/sync-earnings/index.ts"
+
+[functions.sync-schedule]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/sync-schedule/index.ts"
+
+# Disabled here on purpose. Both are still deployed on the live project
+# with JWT verification off. Do not deploy or delete those live functions
+# until the owner says to. index.ts refuses to send; live-source.ts is
+# the production source, and it is not the entrypoint.
+[functions.send-tag-notification]
+enabled = false
+verify_jwt = true
+entrypoint = "./functions/send-tag-notification/index.ts"
+
+[functions.send-admin-notification]
+enabled = false
+verify_jwt = true
+entrypoint = "./functions/send-admin-notification/index.ts"

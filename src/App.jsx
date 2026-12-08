@@ -182,12 +182,14 @@ export default function App() {
       { data: cm }, // contest_members
       { data: cp }, // contest_picks (joined with contest_members + tournaments)
     ] = await Promise.all([
-      supabase.from("baggers").select("*"),
+      // baggers_safe / contest_members_safe hide email, birthday, GHIN,
+      // and equipment from everyone except that member and the admin.
+      supabase.from("baggers_safe").select("*"),
       supabase.from("picks").select("*, baggers(name, avatar_url), tournaments(week_number, name)"),
       supabase.from("tournaments").select("*").order("week_number"),
       supabase.from("weekly_field").select("*").order("owgr_rank", { ascending: true, nullsFirst: false }),
       supabase.from("posts").select("*").order("created_at", { ascending: false }),
-      supabase.from("contest_members").select("*"),
+      supabase.from("contest_members_safe").select("*"),
       supabase.from("contest_picks").select("*, contest_members(name), tournaments(week_number, name)"),
     ]);
 
@@ -203,7 +205,7 @@ export default function App() {
     const userEmail = session?.user?.email;
     if (userEmail && b) {
       const match = b.find(bagger =>
-        bagger.email.toLowerCase() === userEmail.toLowerCase()
+        bagger.email?.toLowerCase() === userEmail.toLowerCase()
       );
       if (match) {
         // Main pool member
@@ -213,7 +215,7 @@ export default function App() {
       } else {
         // Check if they're a contest-only member
         const { data: cm2 } = await supabase
-          .from("contest_members")
+          .from("contest_members_safe")
           .select("*")
           .eq("email", userEmail.toLowerCase())
           .single();
