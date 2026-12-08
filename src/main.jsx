@@ -17,8 +17,15 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import { installDemoRuntime } from './demo/runtime.js'
 import App from './App.jsx'
 import PickSubmission from './PickSubmission.jsx'
+
+// Demo builds freeze the clock and refuse live-service requests
+// before any screen renders. A normal build skips this entirely.
+if (import.meta.env.VITE_DEMO_MODE === "true") {
+  installDemoRuntime();
+}
 
 // window.location.pathname is the part of the URL after the
 // domain (e.g. "/pick" in "https://baggersgolf.com/pick").

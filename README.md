@@ -35,6 +35,82 @@ VITE_SUPABASE_URL=<your Supabase project URL>
 VITE_SUPABASE_ANON_KEY=<your Supabase anon/public key>
 ```
 
+## Demo mode
+
+A second build of the same app, for sharing. It shows every screen — leaderboards,
+pick history, Mookie's Pool, the bulletin board, the emailed pick link, and the
+admin tools — without signing into the real pool or changing any real data.
+
+- **People are made up.** Names, emails (`@example.com`), birthdays, GHIN numbers,
+  and every pick are generated. Nothing in the demo is a real member.
+- **Golf is the real 2026 season** exported read-only from `tournaments`,
+  `tournament_results`, and `weekly_field` (Datagolf's numbers, kept as stored,
+  including The Open, whose results add up to about 78% of the purse).
+- **The clock is frozen** at Tuesday, May 19, 2026, 15:00 UTC. The PGA Championship
+  and every earlier pool event are complete. Picks are open for the next event,
+  THE CJ CUP Byron Nelson. Later events stay on the schedule as upcoming. The
+  fixture files still contain the full season, including events after that date.
+- **Nothing is saved.** Making a pick, posting, or editing a profile changes the
+  page until you reload. Reload starts over. The demo never reads or writes the
+  live database and does not call Datagolf or Resend.
+
+Sign in with one click. **View as Casey Morgan** is the member (season pool and
+Mookie's Pool, no admin screens). **View as Jordan Hale** is the sample admin.
+The stand-alone pick link for Casey, for the open week, is:
+
+`/pick?bagger=8540f520-354b-427f-a596-e6e57fc6e9c3&week=17`
+
+### Run it locally
+
+```
+npm install
+npm run dev:demo      # http://localhost:5173
+npm run build:demo    # production demo bundle in dist/
+npm run preview:demo  # serve that bundle
+```
+
+`npm run dev` and `npm run build` are unchanged. They do not set `VITE_DEMO_MODE`,
+so they keep using the live Supabase project.
+
+No Supabase keys are required for the demo. `.env.demo` sets `VITE_DEMO_MODE=true`
+and blanks `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` so a demo build cannot
+embed the live project. Do not put real keys in `.env.demo`.
+
+The open-week golfer list is the real CJ Cup field (the players in
+`tournament_results` for that event), with live scores left blank because the
+demo clock is before the first round. `weekly_field.json` is the raw table as
+exported on 2026-12-08, which was Q-School rather than the CJ Cup, so the demo
+does not use it as "this week." World ranks are not stored on
+`tournament_results`, and the only rank snapshot in the database is that
+Q-School field, so ranks are left blank on the pick list instead of being
+copied from the wrong event. The weighting scale on Mookie's Pool is still the
+one the app uses.
+
+To refresh the golf files later (read-only; never prints the key):
+
+```
+SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... node scripts/export-demo-golf.mjs
+node scripts/build-demo-fixtures.mjs
+```
+
+The export script selects only `tournaments`, `tournament_results`, and
+`weekly_field`. Then the build script rewrites the made-up members and picks.
+
+### Share it on Vercel without touching production
+
+Use a **new** Vercel project pointed at this repo. Do not reuse the project
+that serves baggersgolf.com, and do not attach that domain.
+
+- Build command: `npm run build:demo`
+- Output directory: `dist`
+- Do **not** set `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, or any service-role
+  key on that project. Do not copy the production environment variables over.
+- Leave `VITE_DEMO_MODE` unset on the production project. Setting it there would
+  turn the real site into the demo.
+
+The demo URL is safe to forward. Visitors can click through as Casey or Jordan,
+and a reload throws away anything they changed.
+
 ## How the app is structured
 
 There's no router library — `src/main.jsx` looks at the page's URL and picks one of two

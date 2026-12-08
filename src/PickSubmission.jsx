@@ -19,6 +19,7 @@
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase.js";
 import { BILLS_RED, BILLS_WHITE, BG, BORDER } from "./lib/constants.js";
+import { DemoBanner } from "./demo/DemoChrome.jsx";
 
 export default function PickSubmission() {
   // Who's picking, and for which tournament — filled in by loadData below
@@ -160,19 +161,22 @@ export default function PickSubmission() {
   // it runs for this render.
   if (status === "loading") return (
     <div style={{ minHeight: "100vh", background: BG, display: "flex", alignItems: "center", justifyContent: "center", color: "#64748b", fontFamily: "'DM Sans', sans-serif" }}>
+      <DemoBanner />
       Loading...
     </div>
   );
 
   if (status === "error") return (
     <div style={{ minHeight: "100vh", background: BG, display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", gap: 16, padding: 24 }}>
+      <DemoBanner />
       <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
       <img src="/Baggers_Logo.png" alt="Baggers Golf Pool" style={{ width: 140 }} />
       <div style={{ color: "#f87171", fontSize: 14, fontFamily: "'DM Sans', sans-serif" }}>Invalid link. Please use the link from your email.</div>
     </div>
   );
   return (
-    <div style={{ minHeight: "100vh", background: BG, color: BILLS_WHITE, fontFamily: "'DM Sans', sans-serif", padding: "32px 20px" }}>
+    <div style={{ minHeight: "100vh", background: BG, color: BILLS_WHITE, fontFamily: "'DM Sans', sans-serif", padding: import.meta.env.VITE_DEMO_MODE === "true" ? "66px 20px 32px" : "32px 20px" }}>
+      <DemoBanner />
       <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400&display=swap" rel="stylesheet" />
       <div style={{ maxWidth: 520, margin: "0 auto" }}>
 

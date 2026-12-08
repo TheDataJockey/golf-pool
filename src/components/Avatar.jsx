@@ -23,8 +23,14 @@ export default function Avatar({ bagger, size = 40, i = 0 }) {
   // The `?.` here is "optional chaining" — it means "read
   // avatar_url off of bagger, but if bagger itself is null or
   // undefined, don't crash, just give me undefined instead."
-  const isEmoji = bagger?.avatar_url && !bagger.avatar_url.startsWith("http");
-  const isPhoto = bagger?.avatar_url && bagger.avatar_url.startsWith("http");
+  // http(s) covers stored photos. data: and blob: cover a photo the
+  // demo keeps in memory for the current page load.
+  const isPhoto = bagger?.avatar_url && (
+    bagger.avatar_url.startsWith("http") ||
+    bagger.avatar_url.startsWith("data:") ||
+    bagger.avatar_url.startsWith("blob:")
+  );
+  const isEmoji = bagger?.avatar_url && !isPhoto;
 
   return (
     <div style={{

@@ -126,18 +126,21 @@ export default function Board({ baggers, posts, setPosts, currentBagger, loggedI
                   setShowMentionDropdown(false);
                   // Email the tagged person via a Supabase Edge Function
                   // (fire-and-forget — we don't wait on or check the result).
-                  await fetch("https://iijfldracspwgezcwhtg.supabase.co/functions/v1/send-tag-notification", {
-                    method: "POST",
-                    headers: {
-                      "Authorization": `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
-                      "Content-Type": "application/json",
-                    },
-                    body: JSON.stringify({
-                      tagged_name: b.name,
-                      posted_by:   currentBagger,
-                      content:     newText,
-                    }),
-                  });
+                  // Demo builds skip it: the sample must not send mail.
+                  if (import.meta.env.VITE_DEMO_MODE !== "true") {
+                    await fetch("https://iijfldracspwgezcwhtg.supabase.co/functions/v1/send-tag-notification", {
+                      method: "POST",
+                      headers: {
+                        "Authorization": `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+                        "Content-Type": "application/json",
+                      },
+                      body: JSON.stringify({
+                        tagged_name: b.name,
+                        posted_by:   currentBagger,
+                        content:     newText,
+                      }),
+                    });
+                  }
                 }}
                   style={{ padding:"10px 16px", cursor:"pointer", display:"flex", alignItems:"center", gap:10, borderBottom:`1px solid ${BORDER}` }}
                   onMouseEnter={e => e.currentTarget.style.background = "rgba(198,12,48,0.1)"}
