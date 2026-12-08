@@ -19,7 +19,7 @@ import contestMemberRows from "./fixtures/contest_members.json";
 import pickRows from "./fixtures/picks.json";
 import contestPickRows from "./fixtures/contest_picks.json";
 import postRows from "./fixtures/posts.json";
-import { DEMO_ADMIN_EMAIL, DEMO_COMMISSIONER_EMAIL, DEMO_MEMBER_EMAIL } from "./identity.js";
+import { DEMO_ADMIN_EMAIL, DEMO_COMMISSIONER_EMAIL, DEMO_MEMBER_EMAIL, DEMO_NEW_EMAIL, DEMO_NEW_NAME } from "./identity.js";
 
 // Same columns the database views blank out for everyone except the
 // signed-in person and the admin.
@@ -106,10 +106,23 @@ function initialStore() {
   return {
     tournaments,
     weekly_field: clone(fieldRows),
-    profiles: clone(profileRows),
+    profiles: clone(profileRows).concat([{
+      id: "a11ce000-0000-4000-8000-000000000001",
+      name: DEMO_NEW_NAME,
+      email: DEMO_NEW_EMAIL,
+      username: "alexr",
+      avatar_url: "⛳",
+      is_active: true,
+      is_platform_admin: false,
+      can_create_pools: false,
+      pools: [],
+      created_at: "2026-05-19T15:00:00.000Z",
+    }]),
     pools: clone(poolRows),
     pool_memberships: clone(membershipRows),
     pool_tournaments: clone(poolTournamentRows),
+    pool_invites: [],
+    pool_invite_sends: [],
     contest_members: clone(contestMemberRows),
     picks: clone(pickRows),
     contest_picks: clone(contestPickRows),
@@ -335,6 +348,10 @@ class Query {
     if (this.safe) rows = rows.map(row => this.redact(row));
     if (this.viewerEmail() && (this.table === "picks" || this.table === "posts")) {
       rows = rows.filter(row => this.canSeePool(row.pool_id));
+    }
+    if (this.table === "pool_invites" && this.viewerEmail() && !this.isPlatformAdmin()) {
+      const email = this.viewerEmail();
+      rows = rows.filter(row => this.isCommissionerOf(row.pool_id) || (row.email || "").toLowerCase() === email);
     }
     return rows;
   }
@@ -616,7 +633,7 @@ function createAuth(store, authState) {
     },
     async signInWithPassword({ email }) {
       const normalized = (email || "").toLowerCase();
-      const allowed = normalized === DEMO_MEMBER_EMAIL || normalized === DEMO_ADMIN_EMAIL || normalized === DEMO_COMMISSIONER_EMAIL;
+      const allowed = normalized === DEMO_MEMBER_EMAIL || normalized === DEMO_ADMIN_EMAIL || normalized === DEMO_COMMISSIONER_EMAIL || normalized === DEMO_NEW_EMAIL;
       const person = store.profiles.find(row => row.email.toLowerCase() === normalized);
       if (!allowed || !person) {
         return {
@@ -694,7 +711,70 @@ export function createDemoClient() {
         if (!me) return { data: null, error: { message: "sign in first" } };
         return { data: me.id, error: null };
       }
-      if (fn === "create_pool" || fn === "join_pool" || fn === "pool_preview") {
+      if (fn === "create_pool") {
+        if (!me) return { data: null, error: { message: "sign in first" } };
+        const owned = store.pools.filter(pool => pool.owner_id === me.id && pool.status !== "archived").length;
+        if (!me.is_platform_admin && owned >= 20) {
+          return { data: null, error: { message: "You can run up to 20 pools." } };
+        }
+        const id = globalThis.crypto.randomUUID();
+        const slugBase = String(args.p_name || "pool").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "pool";
+        store.pools.push({
+          id,
+          name: String(args.p_name || "").trim(),
+          slug: `${slugBase}-${args.p_season || 2026}`,
+          season: Number(args.p_season) || 2026,
+          pool_type: "season",
+          status: "active",
+          owner_id: me.id,
+          invite_code: id.replace(/-/g, "").slice(0, 16),
+          invite_enabled: true,
+          settings: {},
+        });
+        store.pool_memberships.push({
+          pool_id: id,
+          profile_id: me.id,
+          role: "commissioner",
+          status: "active",
+          joined_at: new Date().toISOString(),
+        });
+        return { data: id, error: null };
+      }
+      if (fn === "prepare_pool_invites") {
+        if (!me) return { data: null, error: { message: "sign in first" } };
+        const allowed = !!me.is_platform_admin || store.pool_memberships.some(row =>
+          row.pool_id === args.p_pool && row.profile_id === me.id && row.role === "commissioner" && row.status === "active"
+        );
+        if (!allowed) return { data: null, error: { message: "commissioners only" } };
+        const results = [];
+        const seen = new Set();
+        for (const raw of args.p_emails || []) {
+          const email = String(raw || "").trim().toLowerCase();
+          if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+            results.push({ email, outcome: "invalid" });
+            continue;
+          }
+          if (seen.has(email)) {
+            results.push({ email, outcome: "duplicate" });
+            continue;
+          }
+          seen.add(email);
+          const person = store.profiles.find(row => (row.email || "").toLowerCase() === email);
+          const already = person && store.pool_memberships.some(row =>
+            row.pool_id === args.p_pool && row.profile_id === person.id && row.status !== "removed"
+          );
+          if (already) {
+            results.push({ email, outcome: "already_member" });
+            continue;
+          }
+          const existing = store.pool_invites.find(row => row.pool_id === args.p_pool && row.email === email);
+          if (existing) existing.status = "pending";
+          else store.pool_invites.push({ pool_id: args.p_pool, email, invited_by: me.id, status: "pending" });
+          results.push({ email, outcome: "send" });
+        }
+        return { data: results, error: null };
+      }
+      if (fn === "join_pool" || fn === "pool_preview") {
         return { data: null, error: { message: "not available in the demo" } };
       }
       const manages = (poolId) => !!me?.is_platform_admin || store.pool_memberships.some(row =>

@@ -4,7 +4,7 @@ import { BG, BORDER, BILLS_RED, BILLS_WHITE } from "../lib/constants.js";
 import { DemoBanner } from "../demo/DemoChrome.jsx";
 import { confirmJoin, loadJoinPreview } from "../lib/pools.js";
 
-export default function JoinPool({ supabase, code, onJoined, onCancel }) {
+export default function JoinPool({ supabase, code, onJoined, onCancel, embedded = false }) {
   const [entered, setEntered] = useState(code || "");
   const [preview, setPreview] = useState(null);
   const [error, setError] = useState("");
@@ -43,10 +43,8 @@ export default function JoinPool({ supabase, code, onJoined, onCancel }) {
     onJoined(data);
   }
 
-  return (
-    <div style={{ minHeight: "100vh", background: BG, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
-      <DemoBanner />
-      <div style={{ width: "100%", maxWidth: 420, background: "rgba(0,51,141,0.15)", border: `1px solid ${BORDER}`, borderRadius: 20, padding: 32, marginTop: 24 }}>
+  const card = (
+      <>
         <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 22, color: BILLS_WHITE, marginBottom: 8, textAlign: "center" }}>
           {preview?.text || "Enter your invite code or open your invite link"}
         </div>
@@ -69,6 +67,15 @@ export default function JoinPool({ supabase, code, onJoined, onCancel }) {
             Not now
           </button>
         )}
+      </>
+  );
+
+  if (embedded) return card;
+  return (
+    <div style={{ minHeight: "100vh", background: BG, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+      <DemoBanner />
+      <div style={{ width: "100%", maxWidth: 420, background: "rgba(0,51,141,0.15)", border: `1px solid ${BORDER}`, borderRadius: 20, padding: 32, marginTop: 24 }}>
+        {card}
       </div>
     </div>
   );

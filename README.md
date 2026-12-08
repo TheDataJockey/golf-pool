@@ -236,10 +236,22 @@ when you are in two or more. Starting a pool requires the `can_create_pools` fla
 (or platform admin). The database migration is in the repo and is **not** applied
 to the live project by this app.
 
-Every picks and posts read filters on `pool_id`. Useful calls: `claim_profile`,
-`pool_preview`, `create_pool`, `join_pool`, `pool_add_member`, `pool_set_member`,
-`update_pool`, and the views `my_profile`, `v_my_pools`, `v_pool_events`,
-`profiles_safe`.
+Every picks and posts read filters on `pool_id`. A new account is not added to
+any pool. The empty screen offers **Create a pool** and **Join with an invite
+code**. Any signed-in person can create one (the old `can_create_pools` flag is
+no longer checked). Caps, in `private.pool_limits`: 20 pools owned per person
+(the platform admin is not capped), 100 members per pool, and 50 invite emails
+per commissioner per UTC day. Invite rows are visible only to that pool's
+commissioner and the invited address.
+
+Useful calls: `claim_profile`, `pool_preview`, `create_pool`, `join_pool`,
+`prepare_pool_invites`, `pool_add_member`, `pool_set_member`, `update_pool`,
+and the views `my_profile`, `v_my_pools`, `v_pool_events`, `profiles_safe`.
+
+Branded auth emails (confirm signup, reset password, magic link) live in
+`supabase/auth-templates/`. They are not applied to the live project from here.
+Pool invite mail is sent by the `send-pool-invites` edge function with the
+existing Resend sender.
 
 To re-check the migration on a throwaway database (Postgres 15+, never the live project):
 

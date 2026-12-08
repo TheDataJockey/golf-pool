@@ -40,7 +40,8 @@ import PoolSwitcher from "./components/PoolSwitcher.jsx";
 import JoinPool from "./components/JoinPool.jsx";
 import CreateAccount from "./components/CreateAccount.jsx";
 import InviteNotice from "./components/InviteNotice.jsx";
-import StartPoolSheet from "./components/StartPoolSheet.jsx";
+import CreatePoolWizard from "./components/CreatePoolWizard.jsx";
+import NoPoolHome from "./components/NoPoolHome.jsx";
 import ProfileModal from "./components/ProfileModal.jsx";
 import AdminPicksPanel from "./components/AdminPicksPanel.jsx";
 import AdminContestPanel from "./components/AdminContestPanel.jsx";
@@ -552,20 +553,30 @@ export default function App() {
     </div>
   );
 
-  if (joinCode) return (
+  if (joinCode && joinCode !== "enter") return (
     <JoinPool
       supabase={supabase}
-      code={joinCode === "enter" ? "" : joinCode}
+      code={joinCode}
       onJoined={onJoined}
       onCancel={() => { clearJoinCode(); setJoinCode(null); }}
     />
   );
 
   if (!currentPool && !contestOnly) return (
-    <JoinPool supabase={supabase} code="" onJoined={onJoined} />
+    <NoPoolHome supabase={supabase} onJoined={onJoined} onCreated={onPoolCreated} />
   );
 
-  const canCreate = !!(myProfile?.can_create_pools || myProfile?.is_platform_admin);
+  if (joinCode === "enter") return (
+    <JoinPool
+      supabase={supabase}
+      code=""
+      onJoined={onJoined}
+      onCancel={() => { clearJoinCode(); setJoinCode(null); }}
+    />
+  );
+
+  // Any signed-in person can start a pool. The database caps how many they own.
+  const canCreate = !!myProfile;
   const managesPool = canManagePool(myProfile, currentPool);
 
   // ── Derived data shared by more than one screen ────────
@@ -866,7 +877,12 @@ export default function App() {
         )}
 
         {showStart && (
-          <StartPoolSheet supabase={supabase} onCreated={onPoolCreated} onClose={() => setShowStart(false)} />
+          <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}
+            onClick={event => { if (event.target === event.currentTarget) setShowStart(false); }}>
+            <div style={{ width: "100%", maxWidth: 420, background: "#071128", border: `1px solid ${BORDER}`, borderRadius: 20, padding: 28 }}>
+              <CreatePoolWizard supabase={supabase} onCreated={(id) => { setShowStart(false); onPoolCreated(id); }} onCancel={() => setShowStart(false)} />
+            </div>
+          </div>
         )}
 
         {/* ── PROFILE MODAL ── */}

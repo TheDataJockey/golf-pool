@@ -1,0 +1,46 @@
+<!--
+  Supabase Auth → Emails → Magic link
+  Subject: Your Baggers sign-in link
+  The app does not send magic links today. Paste this only if that option is turned on.
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your Baggers sign-in link</title>
+</head>
+<body style="margin:0;padding:0;background:#040d1f;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#040d1f;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#071128;border:1px solid rgba(0,51,141,0.45);border-radius:16px;">
+          <tr>
+            <td style="padding:32px 28px;font-family:Georgia,'Times New Roman',serif;color:#ffffff;">
+              <div style="font-family:Arial,Helvetica,sans-serif;font-size:12px;letter-spacing:0.14em;color:#C60C30;font-weight:700;">BAGGERS GOLF POOL</div>
+              <h1 style="margin:12px 0 8px;font-size:28px;line-height:1.2;font-weight:700;">Sign in to Baggers</h1>
+              <p style="margin:0 0 20px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#e2e8f0;">
+                Use this one-time link to sign in. It expires soon.
+              </p>
+              <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 20px;">
+                <tr>
+                  <td style="background:#C60C30;border-radius:10px;">
+                    <a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:14px 28px;font-family:Arial,Helvetica,sans-serif;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;">Sign in</a>
+                  </td>
+                </tr>
+              </table>
+              <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.5;color:#94a3b8;">
+                Or copy this link:<br>
+                <a href="{{ .ConfirmationURL }}" style="color:#93c5fd;word-break:break-all;">{{ .ConfirmationURL }}</a>
+              </p>
+              <p style="margin:16px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.5;color:#64748b;">
+                If you didn't ask to sign in, you can ignore this email.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
