@@ -42,7 +42,7 @@ export default function Members({ baggers, picks, uploadingAvatar, uploadAvatar,
               </div>
               <div style={{ flex:1 }}>
                 <div style={{ fontSize:15, color:BILLS_WHITE, fontWeight:600 }}>{bagger.name}</div>
-                <div style={{ fontSize:11, color:"#475569" }}>{bagger.email}</div>
+                {bagger.email && <div style={{ fontSize:11, color:"#475569" }}>{bagger.email}</div>}
               </div>
               <div style={{ fontFamily:"'DM Mono', monospace", fontSize:14, color: i === 0 ? BILLS_RED : "#475569", fontWeight:700 }}>#{i+1}</div>
             </div>

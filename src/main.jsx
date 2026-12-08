@@ -6,8 +6,9 @@
 // show, based on the page's URL:
 //
 //   .../?bagger=123&week=5   -> PickSubmission (an emailed link
-//                                for one bagger to submit a pick
-//                                without logging in)
+//                                for one bagger to submit a pick;
+//                                saving it requires that bagger
+//                                to be signed in)
 //   anything else            -> App (the full site: dashboard,
 //                                admin tabs, everything else)
 //

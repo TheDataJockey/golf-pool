@@ -1,10 +1,10 @@
 // ============================================================
 // PickSubmission.jsx
 // ------------------------------------------------------------
-// A standalone, "no login required" page. Its whole job is to
-// let ONE bagger submit (or change) their weekly golfer pick
-// from a link they were emailed — for someone who doesn't want
-// to open the full app and log in.
+// A standalone page opened from an emailed link. It lets ONE bagger
+// submit (or change) their weekly golfer pick. Anyone with the link
+// can look at the field; saving the pick requires that bagger to be
+// signed in (or the admin, who can enter a pick for them).
 //
 // It never touches App.jsx's data or state — see main.jsx for
 // how the browser decides whether to show this page or the main
@@ -18,7 +18,7 @@
 // ============================================================
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase.js";
-import { BILLS_RED, BILLS_WHITE, BG, BORDER } from "./lib/constants.js";
+import { BILLS_RED, BILLS_WHITE, BG, BORDER, ADMIN_EMAIL } from "./lib/constants.js";
 
 export default function PickSubmission() {
   // Who's picking, and for which tournament — filled in by loadData below
@@ -36,6 +36,12 @@ export default function PickSubmission() {
   const [status, setStatus] = useState("loading");
   const [message, setMessage] = useState("");
   const [search, setSearch] = useState("");
+  // Signed-in email, if any. Saving a pick requires this to be the
+  // bagger on the link, or the admin.
+  const [sessionEmail, setSessionEmail] = useState(null);
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authError, setAuthError] = useState("");
 
   // Loads everything this page needs: the tournament, the bagger,
   // this week's field, and the bagger's pick history — then decides
@@ -56,8 +62,8 @@ export default function PickSubmission() {
       setTournament(t);
 
       const { data: b, error: bErr } = await supabase
-        .from("baggers")
-        .select("*")
+        .from("baggers_safe")
+        .select("id, name, email")
         .eq("id", baggerId)
         .single();
 
@@ -110,14 +116,36 @@ export default function PickSubmission() {
     const params = new URLSearchParams(window.location.search);
     const baggerId = params.get("bagger");
     const weekNum = params.get("week");
-    // This is a standard "load data once when the page opens" effect,
-    // not a repeated sync — the lint rule below is written for effects
-    // that re-run on every render, which this one (empty deps array)
-    // doesn't do, so it's safe to disable here.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (baggerId && weekNum) loadData(baggerId, weekNum);
-    else setStatus("error");
+    // Load the link once. The session read has to finish first so a
+    // bagger who is already signed in can save without a second login.
+    async function start() {
+      const { data } = await supabase.auth.getSession();
+      setSessionEmail(data.session?.user?.email?.toLowerCase() || null);
+      if (baggerId && weekNum) await loadData(baggerId, weekNum);
+      else setStatus("error");
+    }
+    start();
   }, []);
+
+  const isAdmin = sessionEmail === ADMIN_EMAIL;
+  const isOwnBagger = !!(sessionEmail && bagger?.email && sessionEmail === bagger.email.toLowerCase());
+  const canSubmit = isAdmin || isOwnBagger;
+
+  async function handleLogin(e) {
+    e.preventDefault();
+    setAuthError("");
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: authEmail,
+      password: authPassword,
+    });
+    if (error) {
+      setAuthError(error.message);
+      return;
+    }
+    setSessionEmail(data.user?.email?.toLowerCase() || null);
+    const params = new URLSearchParams(window.location.search);
+    await loadData(params.get("bagger"), params.get("week"));
+  }
 
   // Saves the selected golfer as this bagger's pick for this
   // tournament. `upsert` with `onConflict` means: create a new pick
@@ -125,7 +153,7 @@ export default function PickSubmission() {
   // overwrite it instead of making a duplicate — this is what lets
   // someone change their mind before the deadline.
   async function submitPick() {
-    if (!selectedGolfer || !bagger || !tournament) return;
+    if (!selectedGolfer || !bagger || !tournament || !canSubmit) return;
     setStatus("submitting");
 
     const { error } = await supabase.from("picks").upsert({
@@ -273,10 +301,29 @@ export default function PickSubmission() {
                 <button onClick={() => setSelectedGolfer("")} style={{ background: "transparent", border: "none", color: "#475569", cursor: "pointer", fontSize: 18 }}>✕</button>
               </div>
             )}
-            <button onClick={submitPick} disabled={!selectedGolfer}
-              style={{ width: "100%", background: selectedGolfer ? BILLS_RED : "rgba(255,255,255,0.06)", border: "none", borderRadius: 12, padding: "14px", color: selectedGolfer ? BILLS_WHITE : "#475569", fontFamily: "'DM Sans', sans-serif", fontSize: 15, fontWeight: 700, cursor: selectedGolfer ? "pointer" : "default", letterSpacing: "0.04em" }}>
-              {selectedGolfer ? `Submit ${selectedGolfer} →` : "Select a golfer first"}
-            </button>
+            {canSubmit ? (
+              <button onClick={submitPick} disabled={!selectedGolfer}
+                style={{ width: "100%", background: selectedGolfer ? BILLS_RED : "rgba(255,255,255,0.06)", border: "none", borderRadius: 12, padding: "14px", color: selectedGolfer ? BILLS_WHITE : "#475569", fontFamily: "'DM Sans', sans-serif", fontSize: 15, fontWeight: 700, cursor: selectedGolfer ? "pointer" : "default", letterSpacing: "0.04em" }}>
+                {selectedGolfer ? `Submit ${selectedGolfer} →` : "Select a golfer first"}
+              </button>
+            ) : (
+              <form onSubmit={handleLogin} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                <div style={{ fontSize: 13, color: "#94a3b8" }}>
+                  {sessionEmail
+                    ? `You're signed in as ${sessionEmail}. Sign in as ${bagger?.name || "this bagger"} to save this pick.`
+                    : `Sign in as ${bagger?.name || "this bagger"} to save this pick.`}
+                </div>
+                {authError && <div style={{ fontSize: 13, color: "#f87171" }}>{authError}</div>}
+                <input value={authEmail} onChange={e => setAuthEmail(e.target.value)} placeholder="Email" type="email" required
+                  style={{ width: "100%", background: "rgba(255,255,255,0.06)", border: `1px solid ${BORDER}`, borderRadius: 10, padding: "10px 14px", color: BILLS_WHITE, fontSize: 14, fontFamily: "'DM Sans', sans-serif", outline: "none", boxSizing: "border-box" }} />
+                <input value={authPassword} onChange={e => setAuthPassword(e.target.value)} placeholder="Password" type="password" required
+                  style={{ width: "100%", background: "rgba(255,255,255,0.06)", border: `1px solid ${BORDER}`, borderRadius: 10, padding: "10px 14px", color: BILLS_WHITE, fontSize: 14, fontFamily: "'DM Sans', sans-serif", outline: "none", boxSizing: "border-box" }} />
+                <button type="submit"
+                  style={{ width: "100%", background: BILLS_RED, border: "none", borderRadius: 12, padding: "14px", color: BILLS_WHITE, fontFamily: "'DM Sans', sans-serif", fontSize: 15, fontWeight: 700, cursor: "pointer" }}>
+                  Sign in to submit
+                </button>
+              </form>
+            )}
           </div>
         )}
       </div>
