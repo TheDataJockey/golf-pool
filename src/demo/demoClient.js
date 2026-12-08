@@ -628,6 +628,13 @@ function createAuth(store, authState) {
       emit("SIGNED_IN", authState.session);
       return { data: { user: authState.session.user, session: authState.session }, error: null };
     },
+    // Demo accounts are fixed. Nothing is stored and nothing leaves the page.
+    async signUp() {
+      return {
+        data: { user: null, session: null },
+        error: { code: "demo_unavailable", message: "Creating an account isn't available in the demo. Pick a sample person on the sign-in screen." },
+      };
+    },
     async signOut() {
       authState.session = null;
       emit("SIGNED_OUT", null);
