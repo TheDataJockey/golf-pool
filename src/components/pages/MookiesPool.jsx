@@ -30,8 +30,8 @@ import TiebreakerModal from "../TiebreakerModal.jsx";
 //   session   — the current Supabase auth session (used to find "myMember")
 //   supabase  — the shared Supabase client
 //   fetchData — re-fetches all app data
-//   refreshLivePositions — refreshes weekly_field.current_position from
-//                          the live leaderboard (polled every 60s below)
+//   refreshLivePositions — re-reads the stored leaderboard (every 60s below).
+//                          It does not call DataGolf.
 //   m         — true when viewing on a mobile-sized screen
 export default function MookiesPool({ tournaments, contestMembers, contestPicks, field, session, supabase, fetchData, refreshLivePositions, m }) {
   // Golfers picked but not yet submitted to Supabase
@@ -48,8 +48,8 @@ export default function MookiesPool({ tournaments, contestMembers, contestPicks,
   // Whether a scoring-method change is currently being saved
   const [savingScoring, setSavingScoring] = useState(false);
 
-  // While this page is open, refresh live leaderboard positions and
-  // pool data immediately, then every 60 seconds. React automatically
+  // While this page is open, re-read the stored leaderboard and pool
+  // data immediately, then every 60 seconds. React automatically
   // runs the returned cleanup function (clearing the interval) when
   // this component unmounts — i.e. as soon as the user navigates away
   // from this tab — so there's no risk of it polling forever in the

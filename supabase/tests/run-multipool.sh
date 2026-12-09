@@ -8,8 +8,8 @@
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)"
 T="$ROOT/supabase/tests"
-UP="$ROOT/supabase/migrations/20261209120000_multipool_phase2.sql"
-DOWN="$ROOT/supabase/rollback/20261209120000_multipool_phase2_down.sql"
+UP="$ROOT/supabase/migrations/20261208174159_multipool_phase2.sql"
+DOWN="$ROOT/supabase/rollback/20261208174159_multipool_phase2_down.sql"
 export PGOPTIONS="-c client_min_messages=warning"
 P="psql -v ON_ERROR_STOP=1 -q"
 

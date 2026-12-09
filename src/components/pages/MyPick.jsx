@@ -15,6 +15,7 @@ import { BORDER, BILLS_RED, BILLS_WHITE } from "../../lib/constants.js";
 import { upsertPick } from "../../lib/pools.js";
 import { tournamentEnd } from "../../lib/scoring.js";
 import Avatar from "../Avatar.jsx";
+import GolferDetail from "../GolferDetail.jsx";
 
 // Props:
 //   tournaments    — full tournament schedule
@@ -30,6 +31,7 @@ export default function MyPick({ tournaments, field, picks, baggers, loggedInBag
   // (not yet submitted). Local to this page — nothing else needs them.
   const [searchPick,  setSearchPick]  = useState("");
   const [selectedPick, setSelectedPick] = useState("");
+  const [detailPlayer, setDetailPlayer] = useState(null);
 
   const now = new Date();
 
@@ -185,6 +187,7 @@ export default function MyPick({ tournaments, field, picks, baggers, loggedInBag
                       <div key={player.id}
                         style={{ display:"flex", alignItems:"center", padding:"10px 16px", borderBottom:`1px solid rgba(0,51,141,0.08)`, background: rowBg, borderLeft: isSelected ? `3px solid ${BILLS_RED}` : alreadyUsed && !isCurrentPick ? "3px solid rgba(100,116,139,0.3)" : "3px solid transparent", cursor: isLocked || (alreadyUsed && !isCurrentPick) ? "default" : "pointer", opacity: alreadyUsed && !isCurrentPick ? 0.45 : 1 }}
                         onClick={() => {
+                          setDetailPlayer(player);
                           if (isLocked) return;
                           if (alreadyUsed && !isCurrentPick) return; // block re-pick
                           setSelectedPick(isSelected ? "" : player.player_name);
@@ -209,8 +212,9 @@ export default function MyPick({ tournaments, field, picks, baggers, loggedInBag
           </div>
         )}
 
-        {/* Right: current pick + prior picks */}
+        {/* Right: golfer detail, current pick, prior picks */}
         <div style={{ flex: m ? "1 1 100%" : "1 1 0", display:"flex", flexDirection:"column", gap:12, minWidth:0 }}>
+          {detailPlayer && <GolferDetail key={detailPlayer.dg_id || detailPlayer.player_name} player={detailPlayer} tournament={currentTournament} supabase={supabase} />}
 
           {/* This week's pick card */}
           <div style={{ background:"rgba(0,51,141,0.08)", border:`1px solid ${BORDER}`, borderRadius:16, overflow:"hidden" }}>

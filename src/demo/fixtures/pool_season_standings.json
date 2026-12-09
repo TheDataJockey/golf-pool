@@ -1,0 +1,4 @@
+[
+  {"id": 1, "pool_season_id": 1, "profile_id": "1ea53b6c-69a2-4d23-95c7-2f2486fa32af", "display_name": "Jordan Hale", "place": 1, "total_earnings": 2400000, "events_picked": 2},
+  {"id": 2, "pool_season_id": 1, "profile_id": "8540f520-354b-427f-a596-e6e57fc6e9c3", "display_name": "Casey Morgan", "place": 2, "total_earnings": 1800000, "events_picked": 2}
+]

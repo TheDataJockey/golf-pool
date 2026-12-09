@@ -43,7 +43,7 @@ function emailHtml(request: PickMail) {
               </a>
 
               <p style="color: #475569; font-size: 12px; margin-top: 30px;">
-                Replies to this email are not monitored. Log in at baggersgolf.com to submit your pick.
+                Reply to this email and it goes to help@baggersgolf.com. Or log in at baggersgolf.com to submit your pick.
               </p>
             </div>
           `;
@@ -92,6 +92,7 @@ Deno.serve(async () => {
         },
         body: JSON.stringify({
           from: "picks@baggersgolf.com",
+          reply_to: "help@baggersgolf.com",
           to: request.to,
           subject: request.subject,
           html: emailHtml(request),

@@ -54,6 +54,12 @@ enabled = true
 verify_jwt = true
 entrypoint = "./functions/sync-schedule/index.ts"
 
+# Historical backfill. Kyle runs it by hand. verify_jwt stays on.
+[functions.backfill-golf-history]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/backfill-golf-history/index.ts"
+
 # Disabled here on purpose. Both are still deployed on the live project
 # with JWT verification off. Do not deploy or delete those live functions
 # until the owner says to. index.ts refuses to send; live-source.ts is

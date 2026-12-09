@@ -1,0 +1,5 @@
+[
+  {"id": 1, "pool_season_id": 1, "profile_id": "8540f520-354b-427f-a596-e6e57fc6e9c3", "display_name": "Casey Morgan", "week_number": 1, "tournament_name": "WM Phoenix Open", "golfer_name": "Scottie Scheffler", "finish_position": 4, "earnings": 900000},
+  {"id": 2, "pool_season_id": 1, "profile_id": "8540f520-354b-427f-a596-e6e57fc6e9c3", "display_name": "Casey Morgan", "week_number": 2, "tournament_name": "AT&T Pebble Beach Pro-Am", "golfer_name": "Collin Morikawa", "finish_position": 8, "earnings": 900000},
+  {"id": 3, "pool_season_id": 1, "profile_id": "1ea53b6c-69a2-4d23-95c7-2f2486fa32af", "display_name": "Jordan Hale", "week_number": 1, "tournament_name": "WM Phoenix Open", "golfer_name": "Xander Schauffele", "finish_position": 2, "earnings": 1400000}
+]

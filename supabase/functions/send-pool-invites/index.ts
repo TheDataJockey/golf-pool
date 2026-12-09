@@ -76,6 +76,7 @@ Deno.serve(async (req) => {
       },
       body: JSON.stringify({
         from: "picks@baggersgolf.com",
+        reply_to: "help@baggersgolf.com",
         to: row.email,
         subject: mail.subject,
         html: mail.html,

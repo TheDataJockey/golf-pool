@@ -1,4 +1,4 @@
--- Checks for 20261210120000_open_pool_creation.sql, after the phase 2 migration.
+-- Checks for 20261209001406_open_pool_creation.sql, after the phase 2 migration.
 -- Throwaway database only. Stops at the first failure.
 
 create or replace function public._assert(cond boolean, message text) returns void

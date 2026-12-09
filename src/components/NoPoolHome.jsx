@@ -4,6 +4,7 @@ import { BG, BORDER, BILLS_RED, BILLS_WHITE } from "../lib/constants.js";
 import { DemoBanner } from "../demo/DemoChrome.jsx";
 import CreatePoolWizard from "./CreatePoolWizard.jsx";
 import JoinPool from "./JoinPool.jsx";
+import HelpLink from "./HelpLink.jsx";
 
 const primary = {
   width: "100%", background: BILLS_RED, border: "none", borderRadius: 10, padding: "12px",
@@ -21,7 +22,7 @@ const link = {
 // The shareable demo from the baggers-golf-demo project. Sample members, real 2026 golf.
 export const DEMO_SITE_URL = "https://baggers-golf-demo.vercel.app";
 
-export default function NoPoolHome({ supabase, onJoined, onCreated }) {
+export default function NoPoolHome({ supabase, email, onJoined, onCreated }) {
   const [mode, setMode] = useState("choose");
 
   return (
@@ -45,6 +46,9 @@ export default function NoPoolHome({ supabase, onJoined, onCreated }) {
             <a href={DEMO_SITE_URL} target="_blank" rel="noopener noreferrer" style={link}>Try the demo</a>
           </div>
         )}
+        <div style={{ textAlign: "center", marginTop: 16 }}>
+          <HelpLink email={email} poolName="" page="no-pool" />
+        </div>
       </div>
     </div>
   );

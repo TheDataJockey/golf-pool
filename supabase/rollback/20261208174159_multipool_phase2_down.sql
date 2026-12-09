@@ -1,4 +1,4 @@
--- DOWN for 20261209120000_multipool_phase2.sql. Returns structure to the post-Phase-0 state
+-- DOWN for 20261208174159_multipool_phase2.sql. Returns structure to the post-Phase-0 state
 -- (archive tag archive-pre-multipool-2026-12-08). Run only with Kyle's OK, and deploy the previous
 -- app release (tag archive-pre-multipool-2026-12-08, deployment dpl_7Aaqi4xv3VVcvcwhw9jJwG8yZFWu) with it.
 --

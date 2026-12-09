@@ -8,15 +8,16 @@
 // This is a READ-ONLY view — tournament rows (dates, purse,
 // etc.) are managed directly in Supabase, not through this app.
 // ============================================================
-import { BORDER, BILLS_RED, BILLS_WHITE, PREVIOUS_WINNERS } from "../../lib/constants.js";
+import { BORDER, BILLS_RED, BILLS_WHITE } from "../../lib/constants.js";
 import { fmt } from "../../lib/format.js";
+import { previousWinnerName } from "../../lib/golfHistory.js";
 import { tournamentEnd } from "../../lib/scoring.js";
 
 // Props:
 //   tournaments — full tournament schedule
 //   picks       — every pick made all season (used to tell DONE from SKIPPED)
 //   m           — true when viewing on a mobile-sized screen
-export default function Schedule({ tournaments, picks, m }) {
+export default function Schedule({ tournaments, picks, golfEvents, m }) {
   const today = new Date();
 
   return (
@@ -36,7 +37,7 @@ export default function Schedule({ tournaments, picks, m }) {
         const isCurrent  = startDate && endDate && startDate <= today && endDate >= today;
         const isUpcoming = startDate && startDate > today;
         const hasPicks   = picks.some(p => p.tournaments?.week_number === t.week_number);
-        const prevWinner = PREVIOUS_WINNERS[t.name] || "—";
+        const prevWinner = previousWinnerName(t, golfEvents) || "—";
         const skippedPool = t.counts === false;
 
         return m ? (

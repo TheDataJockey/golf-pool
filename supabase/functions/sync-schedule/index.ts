@@ -1,11 +1,9 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-
-const datagolfKey = Deno.env.get("DATAGOLF_API_KEY");
-const supabaseUrl = Deno.env.get("SUPABASE_URL");
-const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+import { datagolfGet, findTournamentWindow, json, serviceClient } from "../_shared/datagolf.ts";
 
 Deno.serve(async (_req) => {
-  const supabase = createClient(supabaseUrl!, supabaseKey!);
+  const supabase = serviceClient();
+  const recent = await findTournamentWindow(supabase, { recentDays: 14 });
+  if (!recent) return json({ skipped: true, reason: "offseason" });
 
   // Find most recently completed tournament
   const today = new Date().toISOString().split("T")[0];
@@ -32,12 +30,15 @@ Deno.serve(async (_req) => {
     });
   }
 
-  // Fetch earnings from Datagolf
   const year = new Date(tourney.end_date).getFullYear();
-  const res = await fetch(
-    `https://feeds.datagolf.com/historical-event-data/events?tour=pga&event_id=${tourney.datagolf_event_id}&year=${year}&file_format=json&key=${datagolfKey}`
+  const fetched = await datagolfGet(
+    supabase,
+    "/historical-event-data/events",
+    { tour: "pga", event_id: tourney.datagolf_event_id, year },
+    { eventId: tourney.datagolf_event_id, year },
   );
-  const dgData = await res.json();
+  if (fetched.status === 429) return json({ skipped: true, reason: "rate_limited" }, 429);
+  const dgData = fetched.body;
 
   if (!dgData || !dgData.results) {
     return new Response(JSON.stringify({

@@ -3,19 +3,22 @@
 // send-admin-notification at the end matches production; that function
 // is still deployed and is disabled only in this repo.
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { datagolfGet, findTournamentWindow, json, serviceClient } from "../_shared/datagolf.ts";
+import { parseEventResults } from "../../../src/lib/golfHistory.js";
+import { archiveEventExtras } from "../_shared/weekly.js";
 
-const datagolfKey = Deno.env.get("DATAGOLF_API_KEY");
-const supabaseUrl = Deno.env.get("SUPABASE_URL");
-const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-const anonKey     = Deno.env.get("SUPABASE_ANON_KEY");
+const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
 
 Deno.serve(async (_req) => {
   console.log("sync-earnings started at:", new Date().toISOString());
 
-  const supabase = createClient(supabaseUrl!, supabaseKey!);
+  const supabase = serviceClient();
+  const recent = await findTournamentWindow(supabase, { recentDays: 14 });
+  if (!recent) return json({ skipped: true, reason: "offseason" });
+
   const now   = new Date().toISOString();
   const today = now.split("T")[0];
+  const since = new Date(Date.now() - 14 * 86400000).toISOString();
 
   // ── STEP 1: Find ALL completed pool tournaments ───────────────────────
   //
@@ -26,6 +29,7 @@ Deno.serve(async (_req) => {
     .select("*")
     .lte("start_date", today)
     .lt("end_datetime", now)
+    .gte("end_datetime", since)
     .eq("is_pool_event", true)
     .order("end_datetime", { ascending: false });
 
@@ -96,25 +100,25 @@ Deno.serve(async (_req) => {
 
     const year = new Date(tourney.end_date).getFullYear();
 
-    // Fetch historical results from Datagolf
-    const res     = await fetch(
-      `https://feeds.datagolf.com/historical-event-data/events?tour=pga&event_id=${tourney.datagolf_event_id}&year=${year}&file_format=json&key=${datagolfKey}`
+    const fetched = await datagolfGet(
+      supabase,
+      "/historical-event-data/events",
+      { tour: "pga", event_id: tourney.datagolf_event_id, year },
+      { eventId: tourney.datagolf_event_id, year },
     );
-    const rawText = await res.text();
+    if (fetched.status === 429) {
+      return json({ skipped: true, reason: "rate_limited", results: allResults }, 429);
+    }
+    const dgData = fetched.ok ? fetched.body : null;
 
-    // Log attempt regardless of outcome
-    let dgData;
-    try {
-      dgData = JSON.parse(rawText);
-    } catch (e) {
-      // Datagolf hasn't posted results yet — log and move to next tournament
-      console.log(`${tourney.name}: non-JSON response — data not ready yet`);
+    if (!fetched.ok) {
+      console.log(`${tourney.name}: results not ready (${fetched.status})`);
       await supabase.from("earnings_sync_log").insert({
         tournament_id:  tourney.id,
         synced_at:      now,
         picks_updated:  0,
         total_earnings: 0,
-        notes:          `Non-JSON response (data not ready): ${rawText.substring(0, 100)}`,
+        notes:          `DataGolf status ${fetched.status}`,
       });
       allResults.push({ tournament: tourney.name, week: tourney.week_number, status: "not_ready" });
       continue;
@@ -216,6 +220,32 @@ Deno.serve(async (_req) => {
       } else {
         console.log(`${tourney.name}: ${resultRows.length} rows written to tournament_results`);
       }
+    }
+
+    const { data: location } = await supabase
+      .from("golf_course_locations")
+      .select("latitude,longitude,start_date,end_date,course")
+      .eq("tour", "pga")
+      .eq("datagolf_event_id", tourney.datagolf_event_id)
+      .eq("calendar_year", year)
+      .limit(1);
+    const place = location?.[0];
+    const extra = await archiveEventExtras(supabase, datagolfGet, {
+      tour: "pga",
+      eventId: tourney.datagolf_event_id,
+      calendarYear: year,
+      season: year,
+      name: tourney.name,
+      course: place?.course || tourney.course,
+      startDate: place?.start_date || tourney.start_date,
+      endDate: place?.end_date || tourney.end_date,
+      latitude: place?.latitude,
+      longitude: place?.longitude,
+      results: parseEventResults(dgData),
+      wantPredictions: true,
+    });
+    if (extra.rateLimited) {
+      return json({ skipped: true, reason: "rate_limited", results: allResults }, 429);
     }
 
     // ── STEP 6: Update picks with earnings + finish position ──────────────

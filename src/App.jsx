@@ -42,6 +42,7 @@ import CreateAccount from "./components/CreateAccount.jsx";
 import InviteNotice from "./components/InviteNotice.jsx";
 import CreatePoolWizard from "./components/CreatePoolWizard.jsx";
 import NoPoolHome from "./components/NoPoolHome.jsx";
+import HelpLink from "./components/HelpLink.jsx";
 import ProfileModal from "./components/ProfileModal.jsx";
 import AdminPicksPanel from "./components/AdminPicksPanel.jsx";
 import AdminContestPanel from "./components/AdminContestPanel.jsx";
@@ -53,6 +54,7 @@ import MyPick from "./components/pages/MyPick.jsx";
 import PicksByWeek from "./components/pages/PicksByWeek.jsx";
 import Board from "./components/pages/Board.jsx";
 import Schedule from "./components/pages/Schedule.jsx";
+import PastSeasons from "./components/pages/PastSeasons.jsx";
 import Members from "./components/pages/Members.jsx";
 import MookiesPool from "./components/pages/MookiesPool.jsx";
 
@@ -84,6 +86,7 @@ export default function App() {
   const [tournaments, setTournaments] = useState([]);
   const [field,       setField]       = useState([]);
   const [posts,       setPosts]       = useState([]);
+  const [golfEvents,  setGolfEvents]  = useState([]);
 
   // ── User identity ──────────────────────────────────────
   // loggedInBagger  — baggers row for main pool members
@@ -253,16 +256,18 @@ export default function App() {
   }
 
   async function loadShared() {
-    const [t, f, cm, cp] = await Promise.all([
+    const [t, f, cm, cp, events] = await Promise.all([
       supabase.from("tournaments").select("*").order("week_number"),
       supabase.from("weekly_field").select("*").order("owgr_rank", { ascending: true, nullsFirst: false }),
       supabase.from("contest_members_safe").select("*"),
       supabase.from("contest_picks").select("*, contest_members(name), tournaments(week_number, name)"),
+      supabase.from("golf_events").select("id,datagolf_event_id,name,season,calendar_year,course,winner_name,start_date"),
     ]);
     if (t.data) setTournaments(t.data);
     if (f.data) setField(f.data);
     if (cm.data) setContestMembers(cm.data);
     if (cp.data) setContestPicks(cp.data);
+    if (events.data) setGolfEvents(events.data);
     return true;
   }
 
@@ -346,12 +351,8 @@ export default function App() {
     setPage("adminmembers");
   }
 
-  // ── refreshLivePositions ───────────────────────────────
-  // Calls the get-live-positions Supabase Edge Function,
-  // which fetches current leaderboard data from Datagolf
-  // and updates the weekly_field table. Only fires when a
-  // tournament is currently in progress (between start and
-  // end dates). After updating, re-fetches all data.
+  // Re-reads the stored leaderboard while a tournament is on.
+  // DataGolf runs on the server schedule, not from the browser.
   async function refreshLivePositions() {
     const now     = new Date();
     const current = tournaments.find(t => {
@@ -360,20 +361,7 @@ export default function App() {
       const e = tournamentEnd(t);
       return now >= s && now <= e;
     });
-    if (current) {
-      // Demo builds skip this call. The live leaderboard function is
-      // not part of the sample, and the demo must not hit Supabase.
-      if (import.meta.env.VITE_DEMO_MODE !== "true") {
-        await fetch("https://iijfldracspwgezcwhtg.supabase.co/functions/v1/get-live-positions", {
-          method: "POST",
-          headers: {
-            "Authorization": `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
-            "Content-Type": "application/json",
-          },
-        });
-      }
-      await fetchData();
-    }
+    if (current) await fetchData();
   }
 
   // ── handleLogin ────────────────────────────────────────
@@ -543,6 +531,9 @@ export default function App() {
         </div>
         </>
         )}
+        <div style={{ textAlign: "center", marginTop: 16 }}>
+          <HelpLink email={email} poolName="" page={authMode === "create" ? "create-account" : "sign-in"} style={{ fontSize: 13 }} />
+        </div>
       </div>
     </div>
   );
@@ -563,7 +554,12 @@ export default function App() {
   );
 
   if (!currentPool && !contestOnly) return (
-    <NoPoolHome supabase={supabase} onJoined={onJoined} onCreated={onPoolCreated} />
+    <NoPoolHome
+      supabase={supabase}
+      email={session?.user?.email || ""}
+      onJoined={onJoined}
+      onCreated={onPoolCreated}
+    />
   );
 
   if (joinCode === "enter") return (
@@ -630,6 +626,7 @@ export default function App() {
                   <span style={{ fontSize:12, color:BILLS_WHITE, fontWeight:600 }}>{(loggedInBagger || loggedInMember)?.username || (loggedInBagger || loggedInMember)?.name}</span>
                 </button>
               )}
+              <HelpLink email={session?.user?.email || ""} poolName={currentPool?.name || ""} page={page} style={{ fontSize: 11 }} />
               <button onClick={handleLogout} style={{ background:"rgba(198,12,48,0.15)", border:`1px solid rgba(198,12,48,0.3)`, borderRadius:8, padding:"6px 12px", color:BILLS_RED, fontSize:12, cursor:"pointer", fontFamily:"'DM Sans', sans-serif", fontWeight:600 }}>Out</button>
             </div>
           </div>
@@ -685,6 +682,9 @@ export default function App() {
           {canCreate && (
             <button onClick={() => setShowStart(true)} style={{ background:"transparent", border:"none", color:"#64748b", fontSize:12, cursor:"pointer", fontFamily:"'DM Sans', sans-serif", textDecoration:"underline", marginBottom:8, textAlign:"left" }}>＋ Start a pool</button>
           )}
+          <div style={{ marginBottom: 8 }}>
+            <HelpLink email={session?.user?.email || ""} poolName={currentPool?.name || ""} page={page} />
+          </div>
           <button onClick={handleLogout} style={{ background:"transparent", border:`1px solid ${BORDER}`, borderRadius:10, padding:"9px 14px", color:"#475569", fontSize:13, cursor:"pointer", fontFamily:"'DM Sans', sans-serif" }}>Sign Out</button>
         </div>
       )}
@@ -731,7 +731,11 @@ export default function App() {
         )}
 
         {page === "schedule" && (
-          <Schedule tournaments={seasonEvents} picks={picks} m={m} />
+          <Schedule tournaments={seasonEvents} picks={picks} golfEvents={golfEvents} m={m} />
+        )}
+
+        {page === "history" && (
+          <PastSeasons currentPool={currentPool} loggedInBagger={loggedInBagger} supabase={supabase} m={m} />
         )}
 
         {page === "members" && (
