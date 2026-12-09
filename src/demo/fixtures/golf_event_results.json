@@ -1,0 +1,5 @@
+[
+  {"id": 1, "event_id": 5, "dg_id": 14636, "player_name": "Spieth, Jordan", "display_name": "Jordan Spieth", "fin_text": "T12", "finish_position": 12, "earnings": 240000, "fedex_points": 48, "made_cut": true},
+  {"id": 2, "event_id": 4, "dg_id": 14636, "player_name": "Spieth, Jordan", "display_name": "Jordan Spieth", "fin_text": "T8", "finish_position": 8, "earnings": 480000, "fedex_points": 70, "made_cut": true},
+  {"id": 3, "event_id": 3, "dg_id": 14636, "player_name": "Spieth, Jordan", "display_name": "Jordan Spieth", "fin_text": "T20", "finish_position": 20, "earnings": 180000, "fedex_points": 36, "made_cut": true}
+]

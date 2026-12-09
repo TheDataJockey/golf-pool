@@ -70,7 +70,7 @@ PGHOST=/tmp PGPORT=5432 PGUSER=postgres sh supabase/tests/run-multipool.sh
 
 ### Admin
 
-Admin Picks and Admin Members show for a commissioner of the current pool, or for `my_profile.is_platform_admin`. Admin Contest stays platform-admin only. The database check is `private.can_manage_pool()` / `private.is_platform_admin()` in `supabase/migrations/20261209120000_multipool_phase2.sql`. The app reads `profiles_safe` and `contest_members_safe`.
+Admin Picks and Admin Members show for a commissioner of the current pool, or for `my_profile.is_platform_admin`. Admin Contest stays platform-admin only. The database check is `private.can_manage_pool()` / `private.is_platform_admin()` in `supabase/migrations/20261208174159_multipool_phase2.sql`. The app reads `profiles_safe` and `contest_members_safe`.
 
 ### Supabase Edge Functions (`supabase/functions/`)
 

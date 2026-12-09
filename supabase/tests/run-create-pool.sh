@@ -4,8 +4,8 @@
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)"
 T="$ROOT/supabase/tests"
-PHASE2="$ROOT/supabase/migrations/20261209120000_multipool_phase2.sql"
-UP="$ROOT/supabase/migrations/20261210120000_open_pool_creation.sql"
+PHASE2="$ROOT/supabase/migrations/20261208174159_multipool_phase2.sql"
+UP="$ROOT/supabase/migrations/20261209001406_open_pool_creation.sql"
 export PGOPTIONS="-c client_min_messages=warning"
 P="psql -v ON_ERROR_STOP=1 -q"
 DB="baggers_cp_test"

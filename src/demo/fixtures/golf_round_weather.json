@@ -1,0 +1,4 @@
+[
+  {"id": 1, "event_id": 5, "round_num": 2, "wave": "morning", "temp_f": 58, "humidity_pct": 70, "precip_in": 0.08, "rain_in": 0.08, "wind_mph": 18, "gust_mph": 26, "wind_dir_deg": 180, "source": "open-meteo-archive"},
+  {"id": 2, "event_id": 5, "round_num": 2, "wave": "afternoon", "temp_f": 64, "humidity_pct": 55, "precip_in": 0.02, "rain_in": 0.02, "wind_mph": 14, "gust_mph": 20, "wind_dir_deg": 200, "source": "open-meteo-archive"}
+]

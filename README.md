@@ -197,7 +197,7 @@ editor, same as before.
 **If the toggle appears to select an option and then snap back to "Original":** Row Level Security
 is almost certainly blocking the write. The scoring-method column grant below is already applied
 on the live database. Pick and member writes are a separate set of rules in
-`supabase/migrations/20261208143000_phase0_security.sql` — do not add an `anon` insert or update
+`supabase/migrations/20261208140029_phase0_security.sql` — do not add an `anon` insert or update
 policy on `picks` or `contest_picks`. If the scoring toggle is blocked on a fresh database, run
 this once in the Supabase SQL editor, scoped to just this one column so members still can't
 rewrite tournament dates, purse, or deadlines:
@@ -260,7 +260,7 @@ PGHOST=/tmp PGPORT=5432 PGUSER=postgres sh supabase/tests/run-multipool.sh
 ```
 
 The last line should be `OK: up, checks, down, up, checks`. The down script is
-`supabase/rollback/20261209120000_multipool_phase2_down.sql`. It refuses to run
+`supabase/rollback/20261208174159_multipool_phase2_down.sql`. It refuses to run
 when any pool other than pool #1 holds picks, posts, or pools, or when a profile
 has no email.
 

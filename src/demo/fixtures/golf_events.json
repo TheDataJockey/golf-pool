@@ -1,0 +1,8 @@
+[
+  {"id": 1, "datagolf_event_id": 3, "name": "WM Phoenix Open", "season": 2025, "calendar_year": 2025, "course": "TPC Scottsdale", "winner_name": "Chris Gotterup", "start_date": "2025-02-06"},
+  {"id": 2, "datagolf_event_id": 5, "name": "AT&T Pebble Beach Pro-Am", "season": 2025, "calendar_year": 2025, "course": "Pebble Beach Golf Links", "winner_name": "Collin Morikawa", "start_date": "2025-02-13"},
+  {"id": 3, "datagolf_event_id": 11, "name": "THE PLAYERS Championship", "season": 2025, "calendar_year": 2025, "course": "TPC Sawgrass", "winner_name": "Cameron Young", "start_date": "2025-03-13"},
+  {"id": 4, "datagolf_event_id": 14, "name": "Masters Tournament", "season": 2025, "calendar_year": 2025, "course": "Augusta National", "winner_name": "Rory McIlroy", "start_date": "2025-04-10"},
+  {"id": 5, "datagolf_event_id": 19, "name": "THE CJ CUP Byron Nelson", "season": 2025, "calendar_year": 2025, "course": "TPC Craig Ranch", "winner_name": "Scottie Scheffler", "start_date": "2025-05-01"},
+  {"id": 6, "datagolf_event_id": 19, "name": "THE CJ CUP Byron Nelson", "season": 2026, "calendar_year": 2026, "course": "TPC Craig Ranch", "winner_name": null, "start_date": "2026-05-21"}
+]

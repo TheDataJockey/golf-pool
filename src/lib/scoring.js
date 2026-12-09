@@ -120,8 +120,8 @@ export function enrichContestPicks(picks, field, scoringMethod) {
     );
     const owgr      = livePlayer?.owgr_rank || null;
     const weighting = getContestWeighting(owgr, scoringMethod);
-    // current_position is refreshed roughly every 60 seconds by the
-    // get-live-positions Edge Function while a tournament is live.
+    // current_position is filled by the scheduled get-live-positions job.
+    // The screen re-reads the stored row; it does not call DataGolf.
     const position  = livePlayer?.current_position || 0;
     const netPoints = position > 0 ? position + weighting : 0;
     return { ...pick, owgr, weighting, position, netPoints };

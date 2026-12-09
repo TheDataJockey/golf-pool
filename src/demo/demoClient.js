@@ -19,6 +19,15 @@ import contestMemberRows from "./fixtures/contest_members.json";
 import pickRows from "./fixtures/picks.json";
 import contestPickRows from "./fixtures/contest_picks.json";
 import postRows from "./fixtures/posts.json";
+import golfEventRows from "./fixtures/golf_events.json";
+import golfResultRows from "./fixtures/golf_event_results.json";
+import golfRoundRows from "./fixtures/golf_round_scores.json";
+import golfPredictionRows from "./fixtures/golf_predictions.json";
+import golfWeatherRows from "./fixtures/golf_round_weather.json";
+import skillRows from "./fixtures/player_skill_ratings.json";
+import poolSeasonRows from "./fixtures/pool_seasons.json";
+import poolStandingRows from "./fixtures/pool_season_standings.json";
+import poolSeasonPickRows from "./fixtures/pool_season_picks.json";
 import { DEMO_ADMIN_EMAIL, DEMO_COMMISSIONER_EMAIL, DEMO_MEMBER_EMAIL, DEMO_NEW_EMAIL, DEMO_NEW_NAME } from "./identity.js";
 
 // Same columns the database views blank out for everyone except the
@@ -127,6 +136,15 @@ function initialStore() {
     picks: clone(pickRows),
     contest_picks: clone(contestPickRows),
     posts: clone(postRows),
+    golf_events: clone(golfEventRows),
+    golf_event_results: clone(golfResultRows),
+    golf_round_scores: clone(golfRoundRows),
+    golf_predictions: clone(golfPredictionRows),
+    golf_round_weather: clone(golfWeatherRows),
+    player_skill_ratings: clone(skillRows),
+    pool_seasons: clone(poolSeasonRows),
+    pool_season_standings: clone(poolStandingRows),
+    pool_season_picks: clone(poolSeasonPickRows),
   };
 }
 
@@ -155,6 +173,11 @@ class Query {
 
   eq(column, value) {
     this.filters.push({ column, value });
+    return this;
+  }
+
+  in(column, values) {
+    this.filters.push({ column, values: values || [], op: "in" });
     return this;
   }
 
@@ -346,8 +369,14 @@ class Query {
       rows = rows.filter(row => this.sharesPool(row.id));
     }
     if (this.safe) rows = rows.map(row => this.redact(row));
-    if (this.viewerEmail() && (this.table === "picks" || this.table === "posts")) {
+    if (this.viewerEmail() && (this.table === "picks" || this.table === "posts" || this.table === "pool_seasons")) {
       rows = rows.filter(row => this.canSeePool(row.pool_id));
+    }
+    if (this.viewerEmail() && (this.table === "pool_season_standings" || this.table === "pool_season_picks")) {
+      const visible = new Set(
+        (this.store.pool_seasons || []).filter(season => this.canSeePool(season.pool_id)).map(season => season.id),
+      );
+      rows = rows.filter(row => visible.has(row.pool_season_id));
     }
     if (this.table === "pool_invites" && this.viewerEmail() && !this.isPlatformAdmin()) {
       const email = this.viewerEmail();
@@ -358,7 +387,10 @@ class Query {
 
   matching() {
     const rows = this.op === "select" ? this.readRows() : (this.store[this.table] || []);
-    return rows.filter(row => this.filters.every(filter => same(row[filter.column], filter.value)));
+    return rows.filter(row => this.filters.every(filter => {
+      if (filter.op === "in") return (filter.values || []).some(value => same(row[filter.column], value));
+      return same(row[filter.column], filter.value);
+    }));
   }
 
   picksAreOpen(tournamentId) {

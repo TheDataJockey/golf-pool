@@ -1,4 +1,4 @@
--- Behavioral checks for 20261209120000_multipool_phase2.sql.
+-- Behavioral checks for 20261208174159_multipool_phase2.sql.
 -- Run against a throwaway database that already has the post-Phase-0 schema and
 -- data shaped like production (see run-multipool.sh and fixtures/). Never run against the live project.
 -- Stops at the first failed check.
