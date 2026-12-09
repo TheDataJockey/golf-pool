@@ -15,6 +15,8 @@ import {
   DEMO_COMMISSIONER_NAME,
   DEMO_MEMBER_EMAIL,
   DEMO_MEMBER_NAME,
+  DEMO_NEW_EMAIL,
+  DEMO_NEW_NAME,
 } from "./identity.js";
 
 export function DemoBanner() {
@@ -74,6 +76,11 @@ export function DemoSignIn({ onEnter, authError }) {
         style={{ ...buttonBase, background: "transparent", border: `1px solid ${BORDER}`, color: "#cbd5e1" }}>
         <div style={{ fontSize: 13, fontWeight: 600 }}>View as {DEMO_ADMIN_NAME}</div>
         <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>Sample admin · includes the admin screens</div>
+      </button>
+      <button type="button" onClick={() => onEnter(DEMO_NEW_EMAIL)}
+        style={{ ...buttonBase, background: "transparent", border: `1px solid ${BORDER}`, color: "#cbd5e1" }}>
+        <div style={{ fontSize: 13, fontWeight: 600 }}>View as {DEMO_NEW_NAME}, new player</div>
+        <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>No pool yet · create one or join</div>
       </button>
       <button type="button" onClick={() => onEnter(DEMO_COMMISSIONER_EMAIL)}
         style={{ ...buttonBase, background: "transparent", border: `1px solid ${BORDER}`, color: "#cbd5e1" }}>

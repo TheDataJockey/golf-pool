@@ -17,8 +17,9 @@
 // This requires an `is_active` column on both the `baggers` and
 // `contest_members` tables in Supabase (boolean, default true).
 // ============================================================
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BORDER, BILLS_RED, BILLS_WHITE, COLORS } from "../lib/constants.js";
+import { parseEmails, sendPoolInvites, summarizeInvites } from "../lib/invites.js";
 import { inviteUrl } from "../lib/pools.js";
 import Avatar from "./Avatar.jsx";
 
@@ -43,6 +44,32 @@ export default function AdminMembersPanel({ baggers, contestMembers, supabase, o
   const [newMember,   setNewMember]   = useState({ name: "", email: "", pools: '["main"]' });
   const [saving,      setSaving]      = useState(false);
   const [msg,          setMsg]        = useState("");
+  const [inviteText,  setInviteText]  = useState("");
+  const [inviteNote,  setInviteNote]  = useState("");
+  const [pendingInvites, setPendingInvites] = useState([]);
+
+  useEffect(() => {
+    if (!currentPool?.id) return undefined;
+    let cancelled = false;
+    supabase.from("pool_invites").select("email, status").eq("pool_id", currentPool.id).then(({ data }) => {
+      if (!cancelled) setPendingInvites(data || []);
+    });
+    return () => { cancelled = true; };
+  }, [currentPool?.id, supabase]);
+
+  async function sendInvites(list) {
+    setSaving(true);
+    try {
+      const results = await sendPoolInvites(supabase, currentPool.id, list);
+      setInviteNote(summarizeInvites(results));
+      setInviteText("");
+      const { data } = await supabase.from("pool_invites").select("email, status").eq("pool_id", currentPool.id);
+      setPendingInvites(data || []);
+    } catch (err) {
+      setInviteNote(err.message || "Could not send invites");
+    }
+    setSaving(false);
+  }
 
   // Shows a status message (success or error) for 3 seconds, then
   // clears it automatically.
@@ -305,6 +332,28 @@ export default function AdminMembersPanel({ baggers, contestMembers, supabase, o
                 <button onClick={rotateInvite} disabled={saving}
                   style={{ background: "rgba(255,255,255,0.06)", border: `1px solid ${BORDER}`, borderRadius: 8, padding: "7px 14px", color: "#94a3b8", fontSize: 12, cursor: "pointer" }}>New link</button>
               </div>
+              <div style={{ fontSize: 12, color: "#64748b" }}>Invite more people. Up to 100 members, and 50 invite emails a day.</div>
+              <textarea value={inviteText} onChange={event => setInviteText(event.target.value)} aria-label="Invite emails" rows={3}
+                placeholder={"friend@example.com\nanother@example.com"}
+                style={{ ...inputStyle, resize: "vertical" }} />
+              <button onClick={() => {
+                const { emails, invalid } = parseEmails(inviteText);
+                if (!emails.length && invalid.length) { setInviteNote("Those don't look like email addresses."); return; }
+                sendInvites(emails);
+              }} disabled={saving}
+                style={{ background: BILLS_RED, border: "none", borderRadius: 8, padding: "7px 14px", color: BILLS_WHITE, fontSize: 12, fontWeight: 700, cursor: "pointer", alignSelf: "flex-start" }}>
+                Send invites
+              </button>
+              {inviteNote && <div style={{ fontSize: 12, color: "#cbd5e1" }}>{inviteNote}</div>}
+              {pendingInvites.filter(row => row.status === "pending").map(row => (
+                <div key={row.email} style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+                  <span style={{ fontSize: 12, color: "#94a3b8" }}>{row.email}</span>
+                  <button onClick={() => sendInvites([row.email])} disabled={saving}
+                    style={{ background: "transparent", border: `1px solid ${BORDER}`, borderRadius: 8, padding: "4px 10px", color: "#94a3b8", fontSize: 11, cursor: "pointer" }}>
+                    Resend
+                  </button>
+                </div>
+              ))}
             </div>
           )}
           {/* Add new bagger */}

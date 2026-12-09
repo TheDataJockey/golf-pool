@@ -67,3 +67,23 @@ entrypoint = "./functions/send-tag-notification/index.ts"
 enabled = false
 verify_jwt = true
 entrypoint = "./functions/send-admin-notification/index.ts"
+
+# Invite emails. Deploy by hand; this file does not publish it.
+[functions.send-pool-invites]
+enabled = true
+verify_jwt = true
+import_map = "./functions/send-pool-invites/deno.json"
+entrypoint = "./functions/send-pool-invites/index.ts"
+
+# Local only. The live project's auth templates are changed in the dashboard.
+[auth.email.template.confirmation]
+subject = "Confirm your Baggers account"
+content_path = "./auth-templates/confirmation.html"
+
+[auth.email.template.recovery]
+subject = "Reset your Baggers password"
+content_path = "./auth-templates/recovery.html"
+
+[auth.email.template.magic_link]
+subject = "Your Baggers sign-in link"
+content_path = "./auth-templates/magic-link.html"

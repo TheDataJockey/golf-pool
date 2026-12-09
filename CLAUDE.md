@@ -49,7 +49,7 @@ Phase 2 (not applied to the live database from this repo) turns the single Bagge
 
 Every picks and posts query in the app filters by `pool_id`. RLS lets a person read every pool they belong to, so a missing filter mixes two leaderboards. Helpers are in `src/lib/pools.js`.
 
-After sign-in the app calls `claim_profile`, then reads `my_profile` and `v_my_pools`. The header dropdown (`PoolSwitcher`) renders only when that list has 2 or more pools. Creating a pool requires `profiles.can_create_pools` or `is_platform_admin` (`create_pool` enforces the same check, max 5 active pools). Other writes go through `join_pool`, `pool_add_member`, `pool_set_member`, and `update_pool`. `pool_preview` is the only one `anon` can call.
+After sign-in the app calls `claim_profile`, then reads `my_profile` and `v_my_pools`. `claim_profile` does not join a pool. Someone with zero pools sees Create a pool and Join with an invite code. The header dropdown (`PoolSwitcher`) renders only when that list has 2 or more pools. Any signed-in person may call `create_pool` (the `can_create_pools` flag is ignored). Caps are the single row in `private.pool_limits` (20 owned pools, 100 members, 50 invite emails per UTC day; platform admin is not capped on owned pools). Invites go through `prepare_pool_invites` and the `send-pool-invites` edge function. `pool_invites` is visible to the commissioner and the invitee only. Other writes go through `join_pool`, `pool_add_member`, `pool_set_member`, and `update_pool`. `pool_preview` is the only one `anon` can call.
 
 The nav string `"main"` still means "season-pool screens". It is not a pool id. Do not rename it. Mookie's Pool stays on the `contest_*` tables and is on hold.
 

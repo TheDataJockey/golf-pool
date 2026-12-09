@@ -16,6 +16,7 @@ import { createDemoClient } from "./demoClient.js";
 import {
   DEMO_ADMIN_EMAIL,
   DEMO_COMMISSIONER_EMAIL,
+  DEMO_NEW_EMAIL,
   DEMO_MEMBER_EMAIL,
   DEMO_NOW,
   DEMO_OPEN_WEEK,
@@ -369,6 +370,24 @@ describe("demo client", () => {
     expect(allowed.error).toBeNull();
     const other = await client.from("picks").select("*").eq("pool_id", samplePool.id);
     expect(other.data).toEqual([]);
+  });
+
+  it("starts a brand-new player with no pool and lets them create one", async () => {
+    const client = createDemoClient();
+    await client.auth.signInWithPassword({ email: DEMO_NEW_EMAIL, password: "demo" });
+    const none = await client.from("v_my_pools").select("*");
+    expect(none.data).toEqual([]);
+    const created = await client.rpc("create_pool", { p_name: "Tuesday Night", p_season: 2026 });
+    expect(created.error).toBeNull();
+    const mine = await client.from("v_my_pools").select("*");
+    expect(mine.data).toHaveLength(1);
+    expect(mine.data[0].role).toBe("commissioner");
+    expect(mine.data[0].name).toBe("Tuesday Night");
+    const invites = await client.rpc("prepare_pool_invites", {
+      p_pool: created.data,
+      p_emails: ["pat@example.com", "pat@example.com", "nope"],
+    });
+    expect(invites.data.map(row => row.outcome)).toEqual(["send", "duplicate", "invalid"]);
   });
 
   it("does not call the network for a blocked host", () => {
