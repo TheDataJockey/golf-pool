@@ -2,29 +2,22 @@
 // entrypoint — index.ts refuses to send. The live function is still
 // deployed with JWT verification turned off.
 
+import { serveEdge } from "../_shared/cors.js";
+
 const resendKey = Deno.env.get("RESEND_API_KEY");
 const adminEmail = Deno.env.get("ADMIN_EMAIL");
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
-
-Deno.serve(async (_req) => {
-  if (_req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
-  }
-
+serveEdge(async (req) => {
   console.log("Admin email:", adminEmail);
   console.log("Resend key exists:", !!resendKey);
 
   let body;
   try {
-    const text = await _req.text();
+    const text = await req.text();
     body = JSON.parse(text);
   } catch {
     return new Response(JSON.stringify({ error: "Invalid body" }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json" },
     });
   }
 
@@ -58,6 +51,6 @@ Deno.serve(async (_req) => {
   console.log("Resend result:", JSON.stringify(resendResult));
 
   return new Response(JSON.stringify({ success: true, result: resendResult }), {
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json" },
   });
 });

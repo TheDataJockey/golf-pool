@@ -1,7 +1,14 @@
 // Stores rounds, predictions, and weather for one event. Earnings rows are
 // passed in when the caller already fetched them. Odds and DFS endpoints
 // are never called.
-import { displayName, finishFromText, parsePredictions, parseRounds } from "../../../src/lib/golfHistory.js";
+import {
+  datesFromCompleted,
+  displayName,
+  finishFromText,
+  parsePredictions,
+  parseRounds,
+  resolveWeatherPlace,
+} from "../../../src/lib/golfHistory.js";
 import { savePredictions, saveResults, saveRounds, saveWeather, upsertGolfEvent } from "./saveGolf.js";
 import { fetchArchiveWeather } from "./weather.js";
 
@@ -36,6 +43,7 @@ export async function archiveEventExtras(supabase, datagolfGet, event) {
     await saveResults(supabase, golfEventId, event.results);
   }
 
+  let parsedRounds = null;
   if (!event.skipRounds) {
     const rounds = await datagolfGet(
       supabase,
@@ -45,11 +53,11 @@ export async function archiveEventExtras(supabase, datagolfGet, event) {
     );
     if (rounds.status === 429) return { rateLimited: true, golfEventId, roundsSaved, predictionsSaved, weatherSaved, weatherGiveUp, notes };
     if (rounds.ok) {
-      const parsed = parseRounds(rounds.body);
-      await saveRounds(supabase, golfEventId, parsed.rounds);
+      parsedRounds = parseRounds(rounds.body);
+      await saveRounds(supabase, golfEventId, parsedRounds.rounds);
       roundsSaved = true;
-      if (!event.results?.length) await saveResults(supabase, golfEventId, resultsFromRounds(parsed.rounds));
-      const winner = parsed.rounds.find(round => finishFromText(round.finText).position === 1);
+      if (!event.results?.length) await saveResults(supabase, golfEventId, resultsFromRounds(parsedRounds.rounds));
+      const winner = parsedRounds.rounds.find(round => finishFromText(round.finText).position === 1);
       if (winner) {
         await upsertGolfEvent(supabase, { ...event, winnerName: displayName(winner.playerName), winnerDgId: winner.dgId });
       }
@@ -77,22 +85,133 @@ export async function archiveEventExtras(supabase, datagolfGet, event) {
     }
   }
 
-  if (!event.skipWeather && event.latitude != null && event.startDate) {
-    try {
-      const waves = await fetchArchiveWeather(globalThis.fetch.bind(globalThis), event);
-      if (waves.length) await saveWeather(supabase, golfEventId, waves);
-      weatherSaved = true;
-    } catch (error) {
-      notes.push(error.message || "weather failed");
-      if (error.status === 400) weatherGiveUp = true;
-      if (error.status >= 500 || error.status === 429) {
-        return { rateLimited: error.status === 429, golfEventId, roundsSaved, predictionsSaved, weatherSaved, weatherGiveUp, notes };
+  if (!event.skipWeather) {
+    let place = await resolvePlace(supabase, event, golfEventId, parsedRounds);
+    if (place.giveUp && place.latitude != null && !place.startDate && event.skipRounds) {
+      const rounds = await datagolfGet(
+        supabase,
+        "/historical-raw-data/rounds",
+        { tour: event.tour || "pga", event_id: event.eventId, year },
+        { eventId: event.eventId, year },
+      );
+      if (rounds.status === 429) {
+        return { rateLimited: true, golfEventId, roundsSaved, predictionsSaved, weatherSaved, weatherGiveUp, notes };
+      }
+      if (rounds.ok) {
+        const header = parseRounds(rounds.body);
+        const derived = datesFromCompleted(header.eventCompleted);
+        if (derived) {
+          place = {
+            ...place,
+            startDate: derived.startDate,
+            endDate: place.endDate || derived.endDate,
+            course: place.course || header.course,
+            giveUp: false,
+            learned: true,
+            notes: place.notes
+              .filter(note => !String(note).includes("no start date"))
+              .concat("start date from event completion"),
+          };
+        }
+      } else {
+        notes.push(`rounds ${rounds.status}`);
       }
     }
-  } else if (!event.skipWeather) {
-    weatherGiveUp = true;
-    notes.push("no coordinates");
+    if (place.learned) {
+      await upsertGolfEvent(supabase, {
+        ...event,
+        course: place.course || event.course,
+        startDate: place.startDate || event.startDate,
+        endDate: place.endDate || event.endDate,
+        latitude: place.latitude ?? event.latitude,
+        longitude: place.longitude ?? event.longitude,
+      });
+    }
+    notes.push(...place.notes);
+    if (!place.giveUp && place.latitude != null && place.startDate) {
+      try {
+        const waves = await fetchArchiveWeather(globalThis.fetch.bind(globalThis), place);
+        if (waves.length) await saveWeather(supabase, golfEventId, waves);
+        weatherSaved = true;
+      } catch (error) {
+        notes.push(error.message || "weather failed");
+        if (error.status === 400) weatherGiveUp = true;
+        if (error.status >= 500 || error.status === 429) {
+          return { rateLimited: error.status === 429, golfEventId, roundsSaved, predictionsSaved, weatherSaved, weatherGiveUp, notes };
+        }
+      }
+    } else {
+      weatherGiveUp = true;
+      if (!place.notes.length) notes.push("no coordinates");
+    }
   }
 
   return { rateLimited: false, golfEventId, roundsSaved, predictionsSaved, weatherSaved, weatherGiveUp, notes };
+}
+
+async function rememberedEvent(supabase, golfEventId) {
+  const { data: events, error } = await supabase
+    .from("golf_events")
+    .select("course,start_date,end_date")
+    .eq("id", golfEventId)
+    .limit(1);
+  if (error) throw new Error(error.message);
+  const saved = events?.[0] || {};
+  if (saved.course) return saved;
+  const { data: rounds, error: roundError } = await supabase
+    .from("golf_round_scores")
+    .select("course")
+    .eq("event_id", golfEventId)
+    .not("course", "is", null)
+    .limit(1);
+  if (roundError) throw new Error(roundError.message);
+  return { course: rounds?.[0]?.course || null, start_date: saved.start_date || null, end_date: saved.end_date || null };
+}
+
+async function locationsForEvent(supabase, event) {
+  const { data, error } = await supabase
+    .from("golf_course_locations")
+    .select("latitude,longitude,start_date,end_date,course,calendar_year")
+    .eq("tour", event.tour || "pga")
+    .eq("datagolf_event_id", event.eventId);
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+
+async function resolvePlace(supabase, event, golfEventId, parsedRounds) {
+  let course = event.course || parsedRounds?.course || null;
+  let startDate = event.startDate || null;
+  let endDate = event.endDate || null;
+  if (!course || !startDate) {
+    const saved = await rememberedEvent(supabase, golfEventId);
+    course = course || saved.course || null;
+    startDate = startDate || saved.start_date || null;
+    endDate = endDate || saved.end_date || null;
+  }
+  const notes = [];
+  if (!startDate && parsedRounds?.eventCompleted) {
+    const derived = datesFromCompleted(parsedRounds.eventCompleted);
+    if (derived) {
+      startDate = derived.startDate;
+      endDate = endDate || derived.endDate;
+      notes.push("start date from event completion");
+    }
+  }
+  const locations = event.latitude == null || event.longitude == null
+    ? await locationsForEvent(supabase, event)
+    : [];
+  const place = resolveWeatherPlace({
+    year: event.calendarYear,
+    course,
+    startDate,
+    endDate,
+    latitude: event.latitude,
+    longitude: event.longitude,
+    locations,
+  });
+  if (place.note) notes.push(place.note);
+  const learned = (place.course && place.course !== event.course)
+    || (place.startDate && place.startDate !== event.startDate)
+    || (place.latitude != null && place.latitude !== event.latitude);
+  return { ...place, course: place.course || course, notes, learned };
 }

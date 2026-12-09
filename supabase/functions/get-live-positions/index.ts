@@ -1,17 +1,11 @@
 // Live leaderboard writer. The browser does not call this. pg_cron does,
-// with a service-role JWT (verify_jwt is on). A 3-minute claim stops
-// overlapping calls from multiplying DataGolf requests. Outside a live
-// round this returns before any DataGolf call.
+// with the sb_secret_ key from Vault (verify_jwt is on, and that key passes it).
+// A 3-minute claim stops overlapping calls from multiplying DataGolf requests.
+// Outside a live round this returns before any DataGolf call.
 import { claimJob, datagolfGet, findTournamentWindow, json, serviceClient } from "../_shared/datagolf.ts";
+import { serveEdge } from "../_shared/cors.js";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
-
-Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-
+serveEdge(async () => {
   const supabase = serviceClient();
   const tourney = await findTournamentWindow(supabase, { liveOnly: true });
   if (!tourney) return json({ message: "No active tournament" });
