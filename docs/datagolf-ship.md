@@ -54,11 +54,9 @@ Deploy these with `verify_jwt` on (that is how `supabase/config.toml` is set):
 
 Do not deploy `send-tag-notification` or `send-admin-notification` from this repo.
 
-`get-live-positions` on the live project currently has JWT verification off. After this deploy it requires a JWT. The browser no longer calls it. The cron job must send a real JWT in `Authorization`, not the `sb_secret` key. A secret key is not a JWT, so the platform returns 401 before the function runs.
+`get-live-positions` has `verify_jwt` on. The browser does not call it. The live cron sends the `sb_secret_` key from Vault in `Authorization`. That key passes `verify_jwt`. An earlier version of this note said the legacy service-role JWT was required and that a secret key would 401. That was wrong. Do not paste the key into git, and do not replace the Vault secret with the legacy JWT.
 
-The cron commands in `cron.job` currently store a secret key in the job SQL. Move that credential to Vault, then rotate the key. Do not paste it into git.
-
-Suggested cron, after the Vault secrets `project_url` and `edge_service_jwt` exist (`edge_service_jwt` is the legacy service-role JWT):
+Suggested cron. `project_url` and the Vault secret that holds the `sb_secret_` key must already exist (job 17 uses that secret today):
 
 ```sql
 select cron.unschedule('refresh-live-positions');
@@ -71,7 +69,7 @@ select cron.schedule(
            || '/functions/v1/get-live-positions',
     headers := jsonb_build_object(
       'Content-Type', 'application/json',
-      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'edge_service_jwt')
+      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'sb_secret')
     ),
     body := '{}'::jsonb
   )
@@ -84,9 +82,11 @@ select cron.schedule(
 );
 ```
 
+Do not run that `cron.schedule` again if `refresh-live-positions` is already working. The block shows the shape of the job. The Vault name in it has to be the row that stores the `sb_secret_` key.
+
 That is every 5 minutes from 11:00 to 23:59 UTC, Thursday through Sunday, and only when a pool event is actually on. Six DataGolf calls per run is about 1.2 calls a minute. The function also returns immediately when no round is live, and it skips DataGolf when a refresh already landed in the last 3 minutes.
 
-Point `get-field`, `sync-earnings`, and `sync-schedule` at the same Vault JWT. `get-field` returns before DataGolf unless an event is live or starts within 4 days. `sync-earnings` and `sync-schedule` return before DataGolf unless an event ended in the last 14 days.
+Point `get-field`, `sync-earnings`, and `sync-schedule` at that same Vault secret. The bearer is the `sb_secret_` key, not the legacy JWT. In the SQL above, `sb_secret` is the Vault name — use the name already stored for the live cron if it differs. `get-field` returns before DataGolf unless an event is live or starts within 4 days. `sync-earnings` and `sync-schedule` return before DataGolf unless an event ended in the last 14 days.
 
 Then deploy the web app so open Mookie's Pool tabs stop calling `get-live-positions` and only re-read `weekly_field`.
 
@@ -96,17 +96,81 @@ After the migrations and the function deploy:
 
 ```sh
 SUPABASE_URL=https://iijfldracspwgezcwhtg.supabase.co \
-SUPABASE_SERVICE_ROLE_KEY='the legacy service-role JWT' \
+SUPABASE_SERVICE_ROLE_KEY='the sb_secret_ key' \
 node scripts/backfill-golf-history.mjs
 ```
 
-The script prints the discovered event count and the call estimate, then repeats until the queue is empty. It is safe to stop and run again.
+The bearer can be the `sb_secret_` key. It passes `verify_jwt`. The script never prints the key. It prints the discovered event count and the call estimate, then repeats until the queue is empty. It is safe to stop and run again.
+
+## Follow-up deploy
+
+Redeploy these so the duplicate-row fix, the 2024–2026 coordinates, the weather fallback, and the OPTIONS preflight are what is live. Keep `verify_jwt` on.
+
+- `backfill-golf-history`
+- `get-field`
+- `get-live-positions`
+- `sync-earnings`
+- `sync-schedule`
+- `send-pool-invites`
+- `send-pick-request`
+
+`send-weekly-results` in this repo is still the hello-world template. Redeploy it only if that template is what is already live. Do not deploy `send-tag-notification` or `send-admin-notification`.
+
+## Backfill re-run
+
+Job 17 is the paused `backfill-golf-history` cron. After the follow-up function deploy, reset weather, then turn the job back on. The first call loads 2024–2026 course coordinates from `get-schedule` when `datagolf_sync_state` has no `schedule-locations` row. 2022 and 2023 are not requested. DataGolf returns 400 for those seasons, and a 400 is logged and skipped (`get-schedule <year> is not offered`) instead of failing the run.
+
+Schedule rows have no year field. The calendar year saved on `golf_course_locations` is the year in `start_date` when that date is present, because that is the year on the backfill queue. When the row has no date either, the season that was requested is used.
+
+Predictions for the 2020 PGA Championship list the same player twice. Every batch upsert now drops duplicate conflict keys first (the row with more filled fields, or the later row when they are equal), so that statement no longer returns `ON CONFLICT DO UPDATE command cannot affect row a second time`.
+
+Run this in the SQL editor before resuming. It marks events that have no stored round weather as not done. Events that already have weather rows are left alone.
+
+```sql
+update public.datagolf_backfill_event b
+set weather_done = false,
+    last_error = null,
+    updated_at = now()
+where b.weather_done = true
+  and not exists (
+    select 1
+    from public.golf_events e
+    join public.golf_round_weather w on w.event_id = e.id
+    where e.tour = b.tour
+      and e.calendar_year = b.calendar_year
+      and e.datagolf_event_id = b.datagolf_event_id
+  );
+```
+
+Resume the paused job:
+
+```sql
+select cron.alter_job(17, active := true);
+```
+
+Watch the queue:
+
+```sql
+select count(*) as remaining
+from public.datagolf_backfill_event
+where rounds_done = false
+   or predictions_done = false
+   or weather_done = false;
+```
+
+When `remaining` is 0, remove job 17 so it stops calling DataGolf:
+
+```sql
+select cron.unschedule(17);
+```
+
+Schedule notes land on `datagolf_sync_state.note` where `job = 'schedule-locations'`. To force the coordinate load again, delete that row and resume. Do not leave job 17 running after the queue is empty.
 
 Scope: the five most recent PGA Tour seasons in DataGolf's event list, plus Masters (event 14), PGA Championship (33), U.S. Open (26), and The Open (100) back to the earliest year on that list. Rounds and strokes gained come from `historical-raw-data/rounds` (majors from 1983, PGA Tour from 2004). Pre-tournament archive odds are requested only for 2020 and later. Earnings and FedExCup points are requested only for 2025 and later, because that is the year range DataGolf documents for `historical-event-data/events`. Older finishes still come from the rounds feed. Odds history and DFS feeds are not called.
 
-A planning estimate, before the live event list is known: about 340–400 events, about 700–900 DataGolf calls, about 20–25 minutes of request time at 40 per minute, and about 35–50 minutes of wall clock with database writes. Open-Meteo is one call per event that has coordinates for that year (expected about 120–220 if `get-schedule` covers 2022–2026, fewer if older seasons 404). Those calls are not part of the DataGolf limit. The script sleeps 5 minutes if DataGolf answers 429.
+A planning estimate, before the live event list is known: about 340–400 events, about 700–900 DataGolf calls, about 20–25 minutes of request time at 40 per minute, and about 35–50 minutes of wall clock with database writes. Open-Meteo is one call per event that has coordinates (direct from `get-schedule` for 2024–2026, or a same-course fallback for an older year). Those calls are not part of the DataGolf limit. The script sleeps 5 minutes if DataGolf answers 429.
 
-`get-schedule` coordinates are stored per event and year. A major that changes courses does not reuse another year's lat/long. Events without coordinates are skipped for weather and not retried.
+`get-schedule` coordinates are stored per event and year. An event with no row for that exact year can use latitude and longitude from the same event in 2024–2026 only when the course name matches. Another year's dates are never used. If that event's own start date was not saved, the backfill reads `event_completed` from the rounds feed (one call) and treats the event as Thursday–Sunday. If the course does not match, or there is no course name to compare, weather is skipped and the reason is stored on `datagolf_backfill_event.last_error`. A major that changed courses does not reuse the other course's lat/long.
 
 Going forward, `get-field` stores this week's pre-tournament odds and skill ratings. `sync-earnings` stores rounds, archive odds, and weather for events that just finished.
 
@@ -167,8 +231,13 @@ Signup, password-reset, and magic-link mail are sent by Supabase Auth, not those
 
 ## Risks
 
-- Deploy `get-live-positions` with JWT verification on before the cron sends a JWT, and live scores stop updating until the cron is fixed. The 3-minute claim and the off-season return are in the function either way.
+- The live cron already sends the `sb_secret_` key and that passes `verify_jwt`. Replacing it with the legacy service-role JWT is not required. Do not leave job 17 running after the queue is empty.
+- Duplicate players collapse to one row per conflict key. Two different people who share a DataGolf name would keep the fuller row. That is the same unique key the tables already have.
+- A same-course fallback copies lat/long from 2024–2026 only when the normalized course name is equal. A renamed course, or a name that does not match after the city suffix is stripped, is skipped. A course that moved but kept the same name would reuse the later point. Another year's dates are not used. When the only date is `event_completed`, the start is treated as three days earlier (Thursday–Sunday). A weather-only re-run of an older event spends one extra rounds call to read that date.
+- The first resumed backfill call spends up to three `get-schedule` requests (2024–2026) before it continues the queue. A 400 is recorded and not retried until the `schedule-locations` row is deleted.
+- OPTIONS is answered inside the function, before DataGolf or Resend. POST still requires a bearer JWT. If the platform starts rejecting OPTIONS before the function runs, browser invites fail until that gateway check lets the preflight through.
 - `sync-earnings` no longer walks every past event. History is the backfill's job. A pool event that ended more than 14 days ago and never got earnings will not be picked up by the Monday job.
 - DataGolf's earnings endpoint is documented for 2025 and 2026 only. Older FedExCup points stay empty unless that feed grows.
 - The first poll after deploy records "we saw rows", which is an upper bound if the data was already published. The weekday/hour view gets sharper after a few events of polling through the empty window.
 - Open-Meteo non-commercial terms would not cover a paid product.
+- Resetting `weather_done` re-queues events with no stored weather, including any Open-Meteo previously rejected. Those try once more and then stop, with the reason on `last_error`.

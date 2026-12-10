@@ -1,6 +1,6 @@
 // Calls the backfill edge function until the queue is empty.
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... node scripts/backfill-golf-history.mjs
-// Use the legacy service-role JWT (a JWT), not the sb_secret key.
+// SUPABASE_SERVICE_ROLE_KEY is the bearer. The sb_secret_ key passes verify_jwt.
 // The key is read from the environment and never printed.
 const url = process.env.SUPABASE_URL;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -33,6 +33,9 @@ for (;;) {
   const { status, payload } = await call({ limit: 3 });
   if (payload.estimate) {
     console.log(`Discovered ${payload.discovered} events. About ${payload.estimate.datagolfCalls} DataGolf calls (~${payload.estimate.datagolfMinutes} min at 40/min) and up to ${payload.estimate.openMeteoCallsUpper} Open-Meteo calls.`);
+  }
+  if (Array.isArray(payload.scheduleNotes) && payload.scheduleNotes.length) {
+    console.log(payload.scheduleNotes.join("; "));
   }
   console.log(`status ${status} remaining ${payload.remaining ?? "?"}`);
   if (status === 429 || payload.rateLimited) {

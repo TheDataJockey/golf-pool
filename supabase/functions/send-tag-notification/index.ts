@@ -7,18 +7,9 @@
 //
 // Do not delete the live function until the owner agrees.
 
-Deno.serve((req) => {
-  if (req.method === "OPTIONS") {
-    return new Response("ok", {
-      headers: {
-        "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-      },
-    });
-  }
+import { serveEdge } from "../_shared/cors.js";
 
-  return new Response(JSON.stringify({ error: "send-tag-notification is disabled" }), {
-    status: 410,
-    headers: { "Content-Type": "application/json" },
-  });
-});
+serveEdge(() => new Response(JSON.stringify({ error: "send-tag-notification is disabled" }), {
+  status: 410,
+  headers: { "Content-Type": "application/json" },
+}));

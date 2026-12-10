@@ -1,12 +1,13 @@
-import { MAJOR_EVENT_IDS, displayName } from "../../../src/lib/golfHistory.js";
+import { MAJOR_EVENT_IDS, dedupeByConflict, displayName } from "../../../src/lib/golfHistory.js";
 
 function compact(row) {
   return Object.fromEntries(Object.entries(row).filter(([, value]) => value != null));
 }
 
 async function upsertChunks(supabase, table, rows, onConflict) {
-  for (let i = 0; i < rows.length; i += 400) {
-    const chunk = rows.slice(i, i + 400).map(compact);
+  const unique = dedupeByConflict(rows, onConflict);
+  for (let i = 0; i < unique.length; i += 400) {
+    const chunk = unique.slice(i, i + 400).map(compact);
     if (!chunk.length) continue;
     const { error } = await supabase.from(table).upsert(chunk, { onConflict });
     if (error) throw new Error(error.message);

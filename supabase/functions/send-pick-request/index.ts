@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { serveEdge } from "../_shared/cors.js";
 import { buildPickRequests, nextOpenEvent } from "./recipients.js";
 
 const resendApiKey = Deno.env.get("RESEND_API_KEY");
@@ -49,7 +50,7 @@ function emailHtml(request: PickMail) {
           `;
 }
 
-Deno.serve(async () => {
+serveEdge(async () => {
   const supabase = createClient(supabaseUrl!, supabaseKey!);
 
   const { data: tournaments } = await supabase

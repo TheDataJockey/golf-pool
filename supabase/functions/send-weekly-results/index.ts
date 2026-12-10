@@ -7,10 +7,11 @@
 
 // Setup type definitions for built-in Supabase Runtime APIs
 import "@supabase/functions-js/edge-runtime.d.ts"
+import { serveEdge } from "../_shared/cors.js"
 
 console.log("Hello from Functions!")
 
-Deno.serve(async (req) => {
+serveEdge(async (req) => {
   const { name } = await req.json()
   const data = {
     message: `Hello ${name}!`,

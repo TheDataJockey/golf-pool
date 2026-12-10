@@ -4,12 +4,13 @@
 // is still deployed and is disabled only in this repo.
 
 import { datagolfGet, findTournamentWindow, json, serviceClient } from "../_shared/datagolf.ts";
-import { parseEventResults } from "../../../src/lib/golfHistory.js";
+import { dedupeByConflict, parseEventResults } from "../../../src/lib/golfHistory.js";
 import { archiveEventExtras } from "../_shared/weekly.js";
+import { serveEdge } from "../_shared/cors.js";
 
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
 
-Deno.serve(async (_req) => {
+serveEdge(async () => {
   console.log("sync-earnings started at:", new Date().toISOString());
 
   const supabase = serviceClient();
@@ -210,37 +211,28 @@ Deno.serve(async (_req) => {
       };
     });
 
-    if (resultRows.length > 0) {
+    const uniqueResults = dedupeByConflict(resultRows, "tournament_id,datagolf_name");
+    if (uniqueResults.length > 0) {
       const { error: upsertError } = await supabase
         .from("tournament_results")
-        .upsert(resultRows, { onConflict: "tournament_id,datagolf_name" });
+        .upsert(uniqueResults, { onConflict: "tournament_id,datagolf_name" });
 
       if (upsertError) {
         console.error(`tournament_results upsert error for ${tourney.name}:`, upsertError.message);
       } else {
-        console.log(`${tourney.name}: ${resultRows.length} rows written to tournament_results`);
+        console.log(`${tourney.name}: ${uniqueResults.length} rows written to tournament_results`);
       }
     }
 
-    const { data: location } = await supabase
-      .from("golf_course_locations")
-      .select("latitude,longitude,start_date,end_date,course")
-      .eq("tour", "pga")
-      .eq("datagolf_event_id", tourney.datagolf_event_id)
-      .eq("calendar_year", year)
-      .limit(1);
-    const place = location?.[0];
     const extra = await archiveEventExtras(supabase, datagolfGet, {
       tour: "pga",
       eventId: tourney.datagolf_event_id,
       calendarYear: year,
       season: year,
       name: tourney.name,
-      course: place?.course || tourney.course,
-      startDate: place?.start_date || tourney.start_date,
-      endDate: place?.end_date || tourney.end_date,
-      latitude: place?.latitude,
-      longitude: place?.longitude,
+      course: tourney.course,
+      startDate: tourney.start_date,
+      endDate: tourney.end_date,
       results: parseEventResults(dgData),
       wantPredictions: true,
     });

@@ -4,7 +4,8 @@
 export const MAJOR_EVENT_IDS = [14, 26, 33, 100];
 export const PREDICTION_MIN_YEAR = 2020;
 export const EARNINGS_MIN_YEAR = 2025;
-export const SCHEDULE_SEASONS = [2022, 2023, 2024, 2025, 2026];
+// DataGolf documents get-schedule for 2024–2026. 2022 and 2023 return 400.
+export const SCHEDULE_SEASONS = [2024, 2025, 2026];
 export const RECENT_FORM_LIMIT = 5;
 export const WIND_MPH = 15;
 export const RAIN_INCHES = 0.01;
@@ -233,11 +234,12 @@ export function parseRounds(body) {
       });
     }
   }
+  const rounds = rows.filter(row => row.roundNum != null && row.playerName);
   return {
     eventName: body?.event_name || null,
     eventCompleted: body?.event_completed || null,
-    course: body?.course || body?.course_name || null,
-    rounds: rows.filter(row => row.roundNum != null && row.playerName),
+    course: body?.course || body?.course_name || rounds.find(row => row.course)?.course || null,
+    rounds,
   };
 }
 
@@ -307,19 +309,155 @@ export function parseSkills(body) {
   }));
 }
 
-export function parseSchedule(body) {
-  return asArray(body, ["schedule", "events", "data"]).map(row => ({
-    eventId: num(row.event_id),
-    name: row.event_name || row.name || null,
-    course: row.course || row.course_name || null,
-    season: num(row.season),
-    calendarYear: num(row.calendar_year ?? row.year ?? row.season),
-    latitude: num(row.latitude ?? row.lat),
-    longitude: num(row.longitude ?? row.lon ?? row.lng),
-    startDate: row.start_date || null,
-    endDate: row.end_date || null,
-    winner: row.winner || row.winner_name || null,
-  })).filter(row => row.eventId != null);
+function yearFromDate(value) {
+  const match = String(value || "").match(/^(\d{4})-\d{2}-\d{2}/);
+  return match ? num(match[1]) : null;
+}
+
+function dateOnly(value) {
+  const match = String(value || "").match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : null;
+}
+
+// Schedule rows often have no year field. Prefer an explicit year, then the
+// year in start_date (that is the calendar year the backfill queue uses),
+// then the season that was requested.
+export function parseSchedule(body, seasonYear = null) {
+  const requested = num(seasonYear);
+  return asArray(body, ["schedule", "events", "data"]).map(row => {
+    const namedYear = num(row.calendar_year ?? row.year);
+    const dated = yearFromDate(row.start_date);
+    return {
+      eventId: num(row.event_id),
+      name: row.event_name || row.name || null,
+      course: row.course || row.course_name || null,
+      season: num(row.season) ?? requested,
+      calendarYear: namedYear ?? dated ?? num(row.season) ?? requested,
+      latitude: num(row.latitude ?? row.lat),
+      longitude: num(row.longitude ?? row.lon ?? row.lng),
+      startDate: dateOnly(row.start_date),
+      endDate: dateOnly(row.end_date),
+      winner: row.winner || row.winner_name || null,
+    };
+  }).filter(row => row.eventId != null);
+}
+
+export function interpretSchedule(season, result) {
+  if (result?.status === 429) return { rateLimited: true, events: [], note: null };
+  if (result?.status === 400) return { rateLimited: false, events: [], note: `get-schedule ${season} is not offered` };
+  if (!result?.ok) return { rateLimited: false, events: [], note: `get-schedule ${season} ${result?.status || "failed"}` };
+  return { rateLimited: false, events: parseSchedule(result.body, season), note: null };
+}
+
+function filledCount(row) {
+  if (!row || typeof row !== "object") return 0;
+  return Object.values(row).filter(value => value != null && value !== "").length;
+}
+
+// Postgres rejects an upsert when one statement contains the same conflict
+// key twice. Keep the fuller row, and the later row when they are equal.
+// Rows with a null conflict column stay: NULLs do not conflict in the unique index.
+export function dedupeByConflict(rows, onConflict) {
+  const keys = String(onConflict || "").split(",").map(key => key.trim()).filter(Boolean);
+  const chosen = new Map();
+  const passthrough = [];
+  (rows || []).forEach((row, index) => {
+    if (keys.some(key => row?.[key] == null)) {
+      passthrough.push({ row, index });
+      return;
+    }
+    const id = keys.map(key => String(row[key])).join("\0");
+    const previous = chosen.get(id);
+    if (!previous || filledCount(row) >= filledCount(previous.row)) chosen.set(id, { row, index });
+  });
+  return [...chosen.values(), ...passthrough].sort((a, b) => a.index - b.index).map(entry => entry.row);
+}
+
+// Thursday–Sunday from DataGolf's event_completed date. Used only when the
+// schedule did not give this year's start date.
+export function datesFromCompleted(eventCompleted) {
+  const match = String(eventCompleted || "").match(/^(\d{4}-\d{2}-\d{2})/);
+  if (!match) return null;
+  const end = new Date(`${match[1]}T00:00:00Z`);
+  if (Number.isNaN(end.getTime())) return null;
+  const start = new Date(end.getTime() - 3 * 86400000);
+  return { startDate: start.toISOString().slice(0, 10), endDate: match[1] };
+}
+
+export function chooseCourseLocation({ year, course, locations }) {
+  const rows = (locations || []).filter(row => row && row.latitude != null && row.longitude != null);
+  const exact = rows.find(row => Number(row.calendar_year) === Number(year));
+  if (exact) return { location: exact, fallback: false, note: null };
+
+  const covered = rows.filter(row => SCHEDULE_SEASONS.includes(Number(row.calendar_year)));
+  const wanted = courseKey(course);
+  if (!wanted) {
+    return { location: null, fallback: false, note: `no coordinates for ${year} and no course name to match` };
+  }
+  const matches = covered.filter(row => courseKey(row.course) === wanted);
+  if (!matches.length) {
+    if (!covered.length) return { location: null, fallback: false, note: `no coordinates for ${year}` };
+    const names = [...new Set(covered.map(row => row.course).filter(Boolean))];
+    const shown = names.length ? names.join(", ") : "a different course";
+    return { location: null, fallback: false, note: `no coordinates for ${year}; ${course} does not match ${shown}` };
+  }
+  matches.sort((a, b) => {
+    const distance = Number(a.calendar_year) - Number(year);
+    const other = Number(b.calendar_year) - Number(year);
+    const diff = Math.abs(distance) - Math.abs(other);
+    if (diff !== 0) return diff;
+    return Number(b.calendar_year) - Number(a.calendar_year);
+  });
+  const picked = matches[0];
+  return {
+    location: {
+      latitude: picked.latitude,
+      longitude: picked.longitude,
+      course: picked.course,
+      calendar_year: picked.calendar_year,
+    },
+    fallback: true,
+    note: `coordinates from ${picked.calendar_year} (${picked.course})`,
+  };
+}
+
+export function resolveWeatherPlace({ year, course, startDate, endDate, latitude, longitude, locations }) {
+  const ownStart = startDate || null;
+  const ownEnd = endDate || null;
+  if (latitude != null && longitude != null) {
+    if (!ownStart) {
+      return { latitude, longitude, startDate: null, endDate: ownEnd, course: course || null, note: `no start date for ${year}`, giveUp: true };
+    }
+    return { latitude, longitude, startDate: ownStart, endDate: ownEnd, course: course || null, note: null, giveUp: false };
+  }
+
+  const choice = chooseCourseLocation({ year, course, locations });
+  if (!choice.location) {
+    return { latitude: null, longitude: null, startDate: ownStart, endDate: ownEnd, course: course || null, note: choice.note, giveUp: true };
+  }
+  const start = ownStart || (choice.fallback ? null : choice.location.start_date || null);
+  const end = ownEnd || (choice.fallback ? null : choice.location.end_date || null);
+  const resolvedCourse = course || choice.location.course || null;
+  if (!start) {
+    return {
+      latitude: choice.location.latitude,
+      longitude: choice.location.longitude,
+      startDate: null,
+      endDate: end,
+      course: resolvedCourse,
+      note: [choice.note, `no start date for ${year}`].filter(Boolean).join("; "),
+      giveUp: true,
+    };
+  }
+  return {
+    latitude: choice.location.latitude,
+    longitude: choice.location.longitude,
+    startDate: start,
+    endDate: end,
+    course: resolvedCourse,
+    note: choice.note,
+    giveUp: false,
+  };
 }
 
 export function eventIsLive(tournament, now = new Date()) {

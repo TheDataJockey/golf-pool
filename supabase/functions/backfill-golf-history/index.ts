@@ -2,18 +2,22 @@
 // finishes a few events, then returns. The script calls it until remaining is 0.
 // Stays under the shared DataGolf budget. Does not call odds or DFS endpoints.
 import { datagolfGet, json, serviceClient } from "../_shared/datagolf.ts";
+import { serveEdge } from "../_shared/cors.js";
 import {
   SCHEDULE_SEASONS,
+  dedupeByConflict,
   estimateBackfillCalls,
+  interpretSchedule,
   parseEventList,
-  parseSchedule,
   parseSkills,
   selectBackfillScope,
 } from "../../../src/lib/golfHistory.js";
 import { saveLocation, saveSkills } from "../_shared/saveGolf.js";
 import { archiveEventExtras } from "../_shared/weekly.js";
 
-Deno.serve(async (req) => {
+const SCHEDULE_JOB = "schedule-locations";
+
+serveEdge(async (req) => {
   const supabase = serviceClient();
   const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
   const limit = Math.min(Math.max(Number(body.limit) || 3, 1), 5);
@@ -28,6 +32,9 @@ Deno.serve(async (req) => {
     return json(discovered, discovered.rateLimited ? 429 : 200);
   }
 
+  const schedules = await ensureSchedules(supabase);
+  if (schedules.rateLimited) return json({ rateLimited: true, scheduleNotes: schedules.notes, processed: [] }, 429);
+
   const { data: queue } = await supabase
     .from("datagolf_backfill_event")
     .select("*")
@@ -38,25 +45,12 @@ Deno.serve(async (req) => {
   const processed = [];
   for (const row of queue ?? []) {
     if (Date.now() - started > 45000) break;
-    const { data: places } = await supabase
-      .from("golf_course_locations")
-      .select("latitude,longitude,start_date,end_date,course")
-      .eq("tour", row.tour)
-      .eq("datagolf_event_id", row.datagolf_event_id)
-      .eq("calendar_year", row.calendar_year)
-      .limit(1);
-    const place = places?.[0];
     const extra = await archiveEventExtras(supabase, datagolfGet, {
       tour: row.tour,
       eventId: row.datagolf_event_id,
       calendarYear: row.calendar_year,
       season: row.season,
       name: row.event_name,
-      course: place?.course,
-      startDate: place?.start_date,
-      endDate: place?.end_date,
-      latitude: place?.latitude,
-      longitude: place?.longitude,
       skipRounds: row.rounds_done,
       wantPredictions: row.want_predictions && !row.predictions_done,
       skipWeather: row.weather_done,
@@ -83,6 +77,7 @@ Deno.serve(async (req) => {
   return json({
     processed,
     remaining: remaining ?? 0,
+    scheduleNotes: schedules.notes,
     rateLimited: processed.some(row => row.rateLimited),
   }, processed.some(row => row.rateLimited) ? 429 : 200);
 });
@@ -96,7 +91,7 @@ async function discover(supabase: ReturnType<typeof serviceClient>) {
 
   const scope = selectBackfillScope(parseEventList(rawList.body), parseEventList(earningsList.body));
   if (scope.length) {
-    const { error } = await supabase.from("datagolf_backfill_event").upsert(scope.map(event => ({
+    const rows = dedupeByConflict(scope.map(event => ({
       tour: event.tour,
       calendar_year: event.calendarYear,
       season: event.season,
@@ -105,23 +100,53 @@ async function discover(supabase: ReturnType<typeof serviceClient>) {
       want_earnings: event.wantEarnings,
       want_predictions: event.wantPredictions,
       updated_at: new Date().toISOString(),
-    })), { onConflict: "tour,calendar_year,datagolf_event_id" });
+    })), "tour,calendar_year,datagolf_event_id");
+    const { error } = await supabase.from("datagolf_backfill_event").upsert(rows, { onConflict: "tour,calendar_year,datagolf_event_id" });
     if (error) return { error: error.message, discovered: 0 };
   }
 
-  for (const season of SCHEDULE_SEASONS) {
-    const schedule = await datagolfGet(supabase, "/get-schedule", { tour: "pga", season, upcoming_only: "no" }, { year: season });
-    if (schedule.status === 429) return { rateLimited: true, discovered: scope.length, estimate: estimateBackfillCalls(scope) };
-    if (!schedule.ok) continue;
-    for (const event of parseSchedule(schedule.body)) {
-      if (event.latitude == null || event.calendarYear == null) continue;
-      await saveLocation(supabase, { ...event, tour: "pga", calendarYear: event.calendarYear || season, season });
-    }
+  const schedules = await ensureSchedules(supabase);
+  if (schedules.rateLimited) {
+    return { rateLimited: true, discovered: scope.length, estimate: estimateBackfillCalls(scope), scheduleNotes: schedules.notes };
   }
 
   const skills = await datagolfGet(supabase, "/preds/player-decompositions", { tour: "pga" });
   if (skills.ok) await saveSkills(supabase, parseSkills(skills.body));
 
   const estimate = estimateBackfillCalls(scope);
-  return { discovered: scope.length, remaining: scope.length, estimate, rateLimited: false };
+  return { discovered: scope.length, remaining: scope.length, estimate, rateLimited: false, scheduleNotes: schedules.notes };
+}
+
+async function ensureSchedules(supabase: ReturnType<typeof serviceClient>) {
+  const { data: existing, error: readError } = await supabase
+    .from("datagolf_sync_state")
+    .select("refreshed_at")
+    .eq("job", SCHEDULE_JOB)
+    .limit(1);
+  if (readError) throw new Error(readError.message);
+  if (existing?.[0]?.refreshed_at) return { rateLimited: false, notes: [] as string[] };
+
+  const notes: string[] = [];
+  for (const season of SCHEDULE_SEASONS) {
+    const schedule = await datagolfGet(supabase, "/get-schedule", { tour: "pga", season, upcoming_only: "no" }, { year: season });
+    const read = interpretSchedule(season, schedule);
+    if (read.rateLimited) return { rateLimited: true, notes };
+    if (read.note) {
+      notes.push(read.note);
+      console.log(read.note);
+      continue;
+    }
+    for (const event of read.events) {
+      if (event.latitude == null || event.longitude == null || event.calendarYear == null) continue;
+      await saveLocation(supabase, { ...event, tour: "pga", calendarYear: event.calendarYear, season: event.season || season });
+    }
+  }
+
+  const { error } = await supabase.from("datagolf_sync_state").upsert({
+    job: SCHEDULE_JOB,
+    refreshed_at: new Date().toISOString(),
+    note: notes.join("; ") || "loaded",
+  }, { onConflict: "job" });
+  if (error) throw new Error(error.message);
+  return { rateLimited: false, notes };
 }

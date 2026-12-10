@@ -1,6 +1,7 @@
 import { datagolfGet, findTournamentWindow, json, serviceClient } from "../_shared/datagolf.ts";
+import { serveEdge } from "../_shared/cors.js";
 
-Deno.serve(async (_req) => {
+serveEdge(async () => {
   const supabase = serviceClient();
   const recent = await findTournamentWindow(supabase, { recentDays: 14 });
   if (!recent) return json({ skipped: true, reason: "offseason" });

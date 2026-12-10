@@ -3,38 +3,29 @@
 // deployed with JWT verification turned off.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { serveEdge } from "../_shared/cors.js";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL");
 const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const resendKey = Deno.env.get("RESEND_API_KEY");
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
-
-Deno.serve(async (_req) => {
-  // Handle CORS preflight
-  if (_req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
-  }
-
+serveEdge(async (req) => {
   const supabase = createClient(supabaseUrl!, supabaseKey!);
 
   let body;
   try {
-    const text = await _req.text();
+    const text = await req.text();
     body = JSON.parse(text);
   } catch {
     return new Response(JSON.stringify({ error: "Invalid request body" }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json" },
     });
   }
 
   const { tagged_name, posted_by, content } = body;
   if (!tagged_name || !posted_by || !content) {
     return new Response(JSON.stringify({ error: "Missing required fields" }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json" },
     });
   }
 
@@ -46,7 +37,7 @@ Deno.serve(async (_req) => {
 
   if (!bagger?.email) {
     return new Response(JSON.stringify({ error: "Bagger not found" }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json" },
     });
   }
 
@@ -76,6 +67,6 @@ Deno.serve(async (_req) => {
 
   const result = await res.json();
   return new Response(JSON.stringify({ success: true, result }), {
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json" },
   });
 });

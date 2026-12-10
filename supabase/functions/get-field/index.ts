@@ -1,10 +1,11 @@
 // Field, world rankings, this week's pre-tournament odds, and skill ratings.
 // Returns before calling DataGolf when nothing is live or starting within 4 days.
 import { datagolfGet, findTournamentWindow, json, serviceClient } from "../_shared/datagolf.ts";
-import { parsePredictions, parseSkills } from "../../../src/lib/golfHistory.js";
+import { dedupeByConflict, parsePredictions, parseSkills } from "../../../src/lib/golfHistory.js";
 import { savePredictions, saveSkills, upsertGolfEvent } from "../_shared/saveGolf.js";
+import { serveEdge } from "../_shared/cors.js";
 
-Deno.serve(async () => {
+serveEdge(async () => {
   const supabase = serviceClient();
   const upcoming = await findTournamentWindow(supabase, { upcomingDays: 4 });
   if (!upcoming) return json({ skipped: true, reason: "offseason" });
@@ -36,20 +37,21 @@ Deno.serve(async () => {
     return a.owgr_rank - b.owgr_rank;
   });
 
-  if (players.length) {
-    const { error } = await supabase.from("weekly_field").upsert(
-      players.map((player: { name: string; dg_id: number; owgr_rank: number | null; amateur: boolean; datagolf_name: string }) => ({
-        player_name: player.name,
-        dg_id: player.dg_id,
-        owgr_rank: player.owgr_rank,
-        amateur: player.amateur,
-        datagolf_name: player.datagolf_name,
-        event_name: field.body?.event_name || upcoming.name,
-        event_id: String(field.body?.event_id || eventId || ""),
-        updated_at: new Date().toISOString(),
-      })),
-      { onConflict: "dg_id" },
-    );
+  const fieldRows = dedupeByConflict(
+    players.map((player: { name: string; dg_id: number; owgr_rank: number | null; amateur: boolean; datagolf_name: string }) => ({
+      player_name: player.name,
+      dg_id: player.dg_id,
+      owgr_rank: player.owgr_rank,
+      amateur: player.amateur,
+      datagolf_name: player.datagolf_name,
+      event_name: field.body?.event_name || upcoming.name,
+      event_id: String(field.body?.event_id || eventId || ""),
+      updated_at: new Date().toISOString(),
+    })),
+    "dg_id",
+  );
+  if (fieldRows.length) {
+    const { error } = await supabase.from("weekly_field").upsert(fieldRows, { onConflict: "dg_id" });
     if (error) return json({ error: error.message }, 500);
   }
 
@@ -73,5 +75,5 @@ Deno.serve(async () => {
     if (skills.ok) await saveSkills(supabase, parseSkills(skills.body));
   }
 
-  return json({ success: true, players: players.length });
+  return json({ success: true, players: fieldRows.length });
 });

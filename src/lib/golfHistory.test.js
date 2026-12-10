@@ -8,11 +8,16 @@ import {
   finishFromText,
   formatOdds,
   formatRoundLine,
+  chooseCourseLocation,
+  datesFromCompleted,
+  dedupeByConflict,
+  interpretSchedule,
   parseEventResults,
   parsePredictions,
   parseRounds,
   parseSchedule,
   percentPointsToProbability,
+  resolveWeatherPlace,
   pollChanged,
   previousWinnerName,
   redactSecrets,
@@ -59,6 +64,60 @@ describe("datagolf parsing", () => {
 
     const schedule = parseSchedule({ schedule: [{ event_id: 14, event_name: "Masters", latitude: 33.5, longitude: -82.02, season: 2025, start_date: "2025-04-10" }] });
     expect(schedule[0].latitude).toBe(33.5);
+    expect(schedule[0].calendarYear).toBe(2025);
+  });
+
+  it("keeps schedule rows that have no year field", () => {
+    const dated = parseSchedule({
+      schedule: [{ event_id: 14, event_name: "Masters", course: "Augusta National", latitude: 33.5, longitude: -82.02, start_date: "2024-04-11" }],
+    }, 2025);
+    expect(dated[0].calendarYear).toBe(2024);
+    expect(dated[0].season).toBe(2025);
+    expect(dated[0].startDate).toBe("2024-04-11");
+
+    const undated = parseSchedule({
+      schedule: [{ event_id: 33, course: "TPC Harding Park", latitude: 37.72, longitude: -122.49 }],
+    }, 2026);
+    expect(undated[0].calendarYear).toBe(2026);
+    expect(undated[0].season).toBe(2026);
+  });
+
+  it("treats a get-schedule 400 as an unsupported year", () => {
+    expect(interpretSchedule(2022, { ok: false, status: 400, body: null })).toEqual({
+      rateLimited: false,
+      events: [],
+      note: "get-schedule 2022 is not offered",
+    });
+    const read = interpretSchedule(2026, {
+      ok: true,
+      status: 200,
+      body: { schedule: [{ event_id: 14, latitude: 33.5, longitude: -82.02 }] },
+    });
+    expect(read.note).toBe(null);
+    expect(read.events[0].calendarYear).toBe(2026);
+    expect(interpretSchedule(2026, { status: 429 }).rateLimited).toBe(true);
+  });
+
+  it("keeps one row per conflict key when a player is listed twice", () => {
+    const rows = dedupeByConflict([
+      { event_id: 9, player_name: "Rahm, Jon", dg_id: 1, win_pct: 0.1 },
+      { event_id: 9, player_name: "Rahm, Jon", dg_id: 1, win_pct: 0.2, top10_pct: 0.4 },
+      { event_id: 9, player_name: "Scheffler, Scottie", dg_id: 2, win_pct: 0.3 },
+      { event_id: 9, player_name: null, dg_id: 3, win_pct: 0.05 },
+      { event_id: 9, player_name: null, dg_id: 4, win_pct: 0.06 },
+    ], "event_id,player_name");
+    const rahm = rows.find(row => row.player_name === "Rahm, Jon");
+    expect(rahm.win_pct).toBe(0.2);
+    expect(rahm.top10_pct).toBe(0.4);
+    expect(rows.filter(row => row.player_name === "Rahm, Jon")).toHaveLength(1);
+    expect(rows.filter(row => row.player_name === "Scheffler, Scottie")).toHaveLength(1);
+    expect(rows.filter(row => row.player_name == null)).toHaveLength(2);
+
+    const tied = dedupeByConflict([
+      { event_id: 9, player_name: "Rahm, Jon", win_pct: 0.2 },
+      { event_id: 9, player_name: "Rahm, Jon", win_pct: 0.4 },
+    ], "event_id,player_name");
+    expect(tied).toEqual([{ event_id: 9, player_name: "Rahm, Jon", win_pct: 0.4 }]);
   });
 
   it("keeps the last five seasons plus every major, and skips odds and dfs", () => {
@@ -97,6 +156,54 @@ describe("datagolf parsing", () => {
 });
 
 describe("weather and history", () => {
+  it("reuses coordinates only when the course name matches a covered year", () => {
+    const locations = [
+      { calendar_year: 2025, course: "Augusta National", latitude: 33.5, longitude: -82.02, start_date: "2025-04-10", end_date: "2025-04-13" },
+      { calendar_year: 2024, course: "Valhalla Golf Club", latitude: 38.24, longitude: -85.7, start_date: "2024-05-16" },
+      { calendar_year: 2023, course: "Augusta National", latitude: 1, longitude: 2, start_date: "2023-04-06" },
+    ];
+    const masters = resolveWeatherPlace({
+      year: 2019,
+      course: "Augusta National - Augusta, GA",
+      startDate: "2019-04-11",
+      endDate: "2019-04-14",
+      locations,
+    });
+    expect(masters.giveUp).toBe(false);
+    expect(masters.latitude).toBe(33.5);
+    expect(masters.startDate).toBe("2019-04-11");
+    expect(masters.endDate).toBe("2019-04-14");
+    expect(masters.note).toContain("2025");
+
+    const moved = resolveWeatherPlace({
+      year: 2020,
+      course: "TPC Harding Park",
+      startDate: "2020-08-06",
+      locations,
+    });
+    expect(moved.giveUp).toBe(true);
+    expect(moved.latitude).toBe(null);
+    expect(moved.note).toContain("does not match");
+
+    const exact = chooseCourseLocation({
+      year: 2024,
+      course: "Somewhere Else",
+      locations,
+    });
+    expect(exact.fallback).toBe(false);
+    expect(exact.location.latitude).toBe(38.24);
+
+    const noDate = resolveWeatherPlace({
+      year: 2018,
+      course: "Augusta National",
+      locations,
+    });
+    expect(noDate.giveUp).toBe(true);
+    expect(noDate.note).toContain("no start date");
+    expect(datesFromCompleted("2020-08-09")).toEqual({ startDate: "2020-08-06", endDate: "2020-08-09" });
+    expect(datesFromCompleted("")).toBe(null);
+  });
+
   it("splits a round into morning and afternoon waves", () => {
     const hourly = {
       time: ["2025-04-10T08:00", "2025-04-10T09:00", "2025-04-10T14:00", "2025-04-10T15:00"],
