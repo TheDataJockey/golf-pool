@@ -32,7 +32,7 @@ import Avatar from "./Avatar.jsx";
 //   supabase   — the shared Supabase client
 //   onSaved    — called after any change, so App.jsx refetches data
 //   m          — true when viewing on a mobile-sized screen
-export default function AdminMembersPanel({ baggers, contestMembers, supabase, onSaved, m, currentPool, poolEvents }) {
+export default function AdminMembersPanel({ baggers, contestMembers, supabase, onSaved, m, currentPool, poolEvents, onPoolPatch }) {
   // Which sub-tab is showing: the Baggers list or the Contest list
   const [tab,         setTab]         = useState("baggers");
   // ID of the row currently being edited (name/email/pools), or null
@@ -125,6 +125,16 @@ export default function AdminMembersPanel({ baggers, contestMembers, supabase, o
     const { error } = await supabase.rpc("update_pool", { p_pool: currentPool.id, p_invite_enabled: enabled });
     if (!error) { await onSaved(); setMsg(enabled ? "✅ Invite link on" : "✅ Invite link off"); }
     else { setMsg("❌ " + error.message); }
+    setSaving(false); resetMsg();
+  }
+
+  async function setReminders(enabled) {
+    setSaving(true);
+    const { error } = await supabase.rpc("update_pool", { p_pool: currentPool.id, p_pick_reminders: enabled });
+    if (!error) {
+      onPoolPatch?.({ pick_reminders_enabled: enabled });
+      setMsg(enabled ? "✅ Pick reminders on" : "✅ Pick reminders off");
+    } else { setMsg("❌ " + error.message); }
     setSaving(false); resetMsg();
   }
 
@@ -354,6 +364,20 @@ export default function AdminMembersPanel({ baggers, contestMembers, supabase, o
                   </button>
                 </div>
               ))}
+            </div>
+          )}
+          {typeof currentPool?.pick_reminders_enabled === "boolean" && (
+            <div style={{ background: "rgba(0,51,141,0.08)", border: `1px solid ${BORDER}`, borderRadius: 14, padding: 16, display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ fontSize: 13, color: BILLS_WHITE, fontWeight: 600 }}>Pick reminders</div>
+              <div style={{ fontSize: 12, color: "#94a3b8" }}>
+                {currentPool.pick_reminders_enabled
+                  ? "On for this pool. Members who haven't picked get one email the morning before the deadline, and a last call later. Each person can opt out."
+                  : "Off for this pool. Nothing goes out until you turn it on."}
+              </div>
+              <button type="button" onClick={() => setReminders(!currentPool.pick_reminders_enabled)} disabled={saving}
+                style={{ background: currentPool.pick_reminders_enabled ? "rgba(255,255,255,0.06)" : BILLS_RED, border: currentPool.pick_reminders_enabled ? `1px solid ${BORDER}` : "none", borderRadius: 8, padding: "7px 14px", color: BILLS_WHITE, fontSize: 12, fontWeight: 700, cursor: "pointer", alignSelf: "flex-start" }}>
+                {currentPool.pick_reminders_enabled ? "Turn reminders off" : "Turn reminders on"}
+              </button>
             </div>
           )}
           {/* Add new bagger */}

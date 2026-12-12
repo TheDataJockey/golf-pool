@@ -272,6 +272,7 @@ web app (they're not part of `npm run build`):
 - `get-field` — pulls the current tournament field + world rankings from the Datagolf API
 - `get-live-positions` — refreshes live leaderboard positions during a tournament. The copy in this repo is still the empty starter function; the live project has the real one.
 - `send-pick-request` — one pick-request email per active pool for the next open event
+- `send-pick-reminders` — emails members who have not picked yet. Off until a site switch and that pool's switch are both on. See `docs/pick-reminders.md`. Not scheduled from this repo.
 - `send-weekly-results` — (not yet implemented; still single-pool)
 - `sync-earnings` — writes official earnings and finishes onto picks after an event
 - `sync-schedule` — older earnings sync, kept so the repo matches what is deployed

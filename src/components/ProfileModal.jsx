@@ -38,10 +38,11 @@ const APPAREL_BRANDS   = ["Nike","Adidas","Under Armour","Puma","FootJoy","G/FOR
 export default function ProfileModal({
   loggedInBagger, loggedInMember, baggers, supabase, fetchData, onClose,
   uploadingAvatar, setUploadingAvatar, uploadAvatar, setEmojiAvatar,
-  setLoggedInMember, setContestMembers,
+  setLoggedInMember, setContestMembers, onRemindersChange,
 }) {
   const [profileData,   setProfileData]   = useState({});
   const [profileSaving, setProfileSaving] = useState(false);
+  const [reminderSaving, setReminderSaving] = useState(false);
 
   // Every time the modal opens (or the logged-in person changes),
   // start the form fields from their current saved data. This runs
@@ -51,6 +52,16 @@ export default function ProfileModal({
     setProfileData({ ...(loggedInBagger || loggedInMember) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  async function setPickReminders(enabled) {
+    if (!loggedInBagger?.id) return;
+    setReminderSaving(true);
+    const { error } = await supabase.rpc("set_pick_reminders", { p_enabled: enabled });
+    setReminderSaving(false);
+    if (error) { alert(error.message); return; }
+    setProfileData(prev => ({ ...prev, pick_reminders: enabled }));
+    onRemindersChange?.(enabled);
+  }
 
   async function handleSave() {
     setProfileSaving(true);
@@ -163,6 +174,21 @@ export default function ProfileModal({
               </div>
             </div>
           </div>
+
+          {loggedInBagger && typeof profileData.pick_reminders === "boolean" && (
+            <div style={{ background: "rgba(0,51,141,0.1)", border: `1px solid ${BORDER}`, borderRadius: 14, padding: 16 }}>
+              <div style={{ fontSize: 13, color: BILLS_WHITE, fontWeight: 700, marginBottom: 4 }}>Pick reminders</div>
+              <div style={{ fontSize: 12, color: "#94a3b8", marginBottom: 10 }}>
+                {profileData.pick_reminders
+                  ? "On. One email if you haven't picked, for every pool. One click turns them off."
+                  : "Off for every pool. One click turns them back on."}
+              </div>
+              <button type="button" onClick={() => setPickReminders(!profileData.pick_reminders)} disabled={reminderSaving}
+                style={{ background: profileData.pick_reminders ? "rgba(255,255,255,0.06)" : BILLS_RED, border: `1px solid ${BORDER}`, borderRadius: 8, padding: "8px 14px", color: BILLS_WHITE, fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "'DM Sans', sans-serif" }}>
+                {reminderSaving ? "Saving..." : profileData.pick_reminders ? "Stop these emails" : "Turn reminders on"}
+              </button>
+            </div>
+          )}
 
           {/* Basic info fields */}
           <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
