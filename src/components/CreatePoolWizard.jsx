@@ -20,6 +20,7 @@ const secondary = {
 export default function CreatePoolWizard({ supabase, onCreated, onCancel }) {
   const [step, setStep] = useState("name");
   const [name, setName] = useState("");
+  const [format, setFormat] = useState("season");
   const [season, setSeason] = useState(String(new Date().getFullYear()));
   const [emailsText, setEmailsText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -27,6 +28,14 @@ export default function CreatePoolWizard({ supabase, onCreated, onCancel }) {
   const [link, setLink] = useState("");
   const [summary, setSummary] = useState("");
   const [poolId, setPoolId] = useState(null);
+
+  function chooseFormat(next) {
+    setFormat(next);
+    // The seeded majors and signature lists are for 2027. Nudge a
+    // 2026 form to that year. Leave any other year the person typed.
+    if (next !== "season" && season === "2026") setSeason("2027");
+    if (next === "season" && season === "2027") setSeason(String(new Date().getFullYear()));
+  }
 
   async function create(sendEmails) {
     if (busy) return;
@@ -36,6 +45,7 @@ export default function CreatePoolWizard({ supabase, onCreated, onCancel }) {
     const { data, error: createError } = await supabase.rpc("create_pool", {
       p_name: name.trim(),
       p_season: Number(season),
+      p_pool_type: format,
     });
     if (createError || !data) {
       setBusy(false);
@@ -96,7 +106,21 @@ export default function CreatePoolWizard({ supabase, onCreated, onCancel }) {
       <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 22, color: BILLS_WHITE, textAlign: "center" }}>Name your pool</div>
       <div style={{ fontSize: 13, color: "#94a3b8", textAlign: "center" }}>You'll be the commissioner.</div>
       <input value={name} onChange={event => setName(event.target.value)} placeholder="Pool name" aria-label="Pool name" required style={inputStyle} />
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {[
+          ["season", "Season", "One golfer a week, scored on prize money."],
+          ["majors", "Majors", "Tiers at each major. Best finishes count."],
+          ["signature", "Signature", "Elevated events. Same tier card."],
+        ].map(([id, label, blurb]) => (
+          <button key={id} type="button" aria-pressed={format === id} onClick={() => chooseFormat(id)}
+            style={{ textAlign: "left", background: format === id ? "rgba(198,12,48,0.18)" : "transparent", border: `1px solid ${format === id ? BILLS_RED : BORDER}`, borderRadius: 10, padding: "10px 12px", color: BILLS_WHITE, cursor: "pointer" }}>
+            <div style={{ fontSize: 14, fontWeight: 700 }}>{label}</div>
+            <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 2 }}>{blurb}</div>
+          </button>
+        ))}
+      </div>
       <input value={season} onChange={event => setSeason(event.target.value)} aria-label="Season" inputMode="numeric" required style={inputStyle} />
+      {format !== "season" && <div style={{ fontSize: 12, color: "#64748b", textAlign: "center" }}>The year above is the season whose event list this pool copies. 2027 already has both lists.</div>}
       <button type="submit" style={primary}>Next</button>
       {onCancel && <button type="button" onClick={onCancel} style={secondary}>Cancel</button>}
     </form>

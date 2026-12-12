@@ -264,6 +264,51 @@ The last line should be `OK: up, checks, down, up, checks`. The down script is
 when any pool other than pool #1 holds picks, posts, or pools, or when a profile
 has no email.
 
+## Tier pools (majors and signature events)
+
+A third pool format sits next to the season pool. The creator picks it in the
+same Create-a-pool flow:
+
+- **Majors** — one card per major.
+- **Signature** — the elevated events (Pebble Beach, Genesis, and the rest).
+
+For each event, DataGolf win odds split the field into tiers. The default card
+is 6 tiers, 1 golfer from each, and the best 4 finishes count. Lower is better.
+A missed cut counts as one place worse than the field. The commissioner can
+change the tier count, the picks per tier, how many scores count, and the
+tiebreaker (next-best finish, or the total of every pick). There is no entry
+fee and no payout.
+
+Which tournaments belong to each set is stored per season in `season_event_sets`,
+not in the app. A platform admin can edit that list. A new pool copies the
+default rows for its season. Changing the list later does not rewrite a pool
+that already exists. The 2027 signature list is seeded with DataGolf event ids
+(all eight matched, including Cadillac Championship 556 and Truist Championship
+480). The Players (id 11) is on that list as optional: the commissioner adds it
+with one button. The four majors are seeded for 2027 too, with dates left blank.
+
+Picks lock at the deadline (midnight America/New_York on the start date, unless
+the commissioner sets an earlier one). After that, only a commissioner or the
+platform admin can change a card. Members can read their own picks. Standings
+show the score and the rank, not the other golfers.
+
+Mookie's Pool is unchanged.
+
+The migration is `supabase/migrations/20261212120000_tier_pools.sql`. It is
+**not** applied to the live project from this repo. Check it on a throwaway
+database:
+
+```
+PGHOST=/var/run/postgresql PGPORT=5432 PGUSER=postgres sh supabase/tests/run-tier-pools.sh
+```
+
+The last line should be `OK: tier pool checks`. The down script is
+`supabase/rollback/20261212120000_tier_pools_down.sql`. It refuses to run while
+any tier pool exists.
+
+Apply the migration before deploying the app. The new create screen sends the
+pool format, and the previous database function does not accept that argument.
+
 ## Supabase Edge Functions
 
 A few small server-side functions live in `supabase/functions/`, deployed separately from the

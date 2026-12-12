@@ -207,3 +207,18 @@ export async function loadJoinPreview(supabase, code) {
 export async function confirmJoin(supabase, code) {
   return supabase.rpc("join_pool", { p_code: code, p_pool_id: null });
 }
+
+// Season pools keep the weekly screens. A tier pool (majors or
+// signature events) uses one page plus the shared board and members.
+export function navItemsForPool(items, { pool, userPools, isPlatformAdmin, canManage } = {}) {
+  const tier = pool?.pool_type === "tier";
+  return (items || []).filter(item => {
+    const allowed = tier
+      ? item.pools.includes("tier")
+      : (item.pools || []).some(flag => (userPools || []).includes(flag));
+    if (!allowed) return false;
+    if (item.platformOnly && !isPlatformAdmin) return false;
+    if (item.adminOnly && !canManage) return false;
+    return true;
+  });
+}

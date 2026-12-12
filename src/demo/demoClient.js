@@ -29,6 +29,9 @@ import poolSeasonRows from "./fixtures/pool_seasons.json";
 import poolStandingRows from "./fixtures/pool_season_standings.json";
 import poolSeasonPickRows from "./fixtures/pool_season_picks.json";
 import { DEMO_ADMIN_EMAIL, DEMO_COMMISSIONER_EMAIL, DEMO_MEMBER_EMAIL, DEMO_NEW_EMAIL, DEMO_NEW_NAME } from "./identity.js";
+import { tierDemoData } from "./tierFixture.js";
+import { copyCatalogEvents, demoAddTierEvent, demoBuildTierField, demoTierStandings, demoUpdateTierRules } from "./tierRpc.js";
+import { tierEventOpen } from "../lib/tierPool.js";
 
 // Same columns the database views blank out for everyone except the
 // signed-in person and the admin.
@@ -107,6 +110,7 @@ function parseSelect(spec) {
 }
 
 function initialStore() {
+  const tier = tierDemoData();
   // Drop remote logo URLs so the demo never requests them.
   const tournaments = clone(tournamentRows).map(row => ({
     ...row,
@@ -127,8 +131,8 @@ function initialStore() {
       pools: [],
       created_at: "2026-05-19T15:00:00.000Z",
     }]),
-    pools: clone(poolRows),
-    pool_memberships: clone(membershipRows),
+    pools: clone(poolRows).concat(tier.pools),
+    pool_memberships: clone(membershipRows).concat(tier.pool_memberships),
     pool_tournaments: clone(poolTournamentRows),
     pool_invites: [],
     pool_invite_sends: [],
@@ -136,10 +140,14 @@ function initialStore() {
     picks: clone(pickRows),
     contest_picks: clone(contestPickRows),
     posts: clone(postRows),
-    golf_events: clone(golfEventRows),
-    golf_event_results: clone(golfResultRows),
+    golf_events: clone(golfEventRows).concat(tier.golf_events),
+    golf_event_results: clone(golfResultRows).concat(tier.golf_event_results),
     golf_round_scores: clone(golfRoundRows),
-    golf_predictions: clone(golfPredictionRows),
+    golf_predictions: clone(golfPredictionRows).concat(tier.golf_predictions),
+    season_event_sets: tier.season_event_sets,
+    tier_pool_events: tier.tier_pool_events,
+    tier_field_tiers: tier.tier_field_tiers,
+    tier_picks: tier.tier_picks,
     golf_round_weather: clone(golfWeatherRows),
     player_skill_ratings: clone(skillRows),
     pool_seasons: clone(poolSeasonRows),
@@ -333,6 +341,7 @@ class Query {
             membership_status: row.status,
             invite_code: row.role === "commissioner" && row.status === "active" ? pool.invite_code : null,
             invite_enabled: pool.invite_enabled,
+            settings: pool.settings || {},
           };
         })
         .filter(Boolean);
@@ -378,6 +387,17 @@ class Query {
       );
       rows = rows.filter(row => visible.has(row.pool_season_id));
     }
+    if (this.viewerEmail() && (this.table === "pools" || this.table === "tier_pool_events" || this.table === "tier_field_tiers")) {
+      rows = rows.filter(row => this.canSeePool(row.pool_id || row.id));
+    }
+    if (this.table === "tier_picks") {
+      if (!this.viewerEmail()) rows = [];
+      else if (!this.isPlatformAdmin()) {
+        const me = this.ownProfileId();
+        rows = rows.filter(row => same(row.profile_id, me) || this.isCommissionerOf(row.pool_id));
+      }
+    }
+    if (this.table === "season_event_sets" && !this.viewerEmail()) rows = [];
     if (this.table === "pool_invites" && this.viewerEmail() && !this.isPlatformAdmin()) {
       const email = this.viewerEmail();
       rows = rows.filter(row => this.isCommissionerOf(row.pool_id) || (row.email || "").toLowerCase() === email);
@@ -454,6 +474,17 @@ class Query {
   }
 
   denyWrite(row, existing) {
+    if (this.table === "tier_picks") return this.guardTierPick(row, existing);
+    if (this.table === "tier_field_tiers") return "tiers are built from DataGolf odds";
+    if (this.table === "tier_pool_events") {
+      const poolId = row?.pool_id || existing?.pool_id;
+      if (this.isPlatformAdmin() || this.isCommissionerOf(poolId)) return null;
+      return "commissioners only";
+    }
+    if (this.table === "season_event_sets") {
+      if (this.isPlatformAdmin()) return null;
+      return "platform admin only";
+    }
     if (this.table === "picks") return this.guardPickWrite(row, existing);
     if (this.table === "contest_picks") return this.guardContestWrite(row, existing);
     if (this.table === "pool_tournaments") {
@@ -480,6 +511,29 @@ class Query {
 
   denyDelete(row) {
     if (this.table === "contest_picks") return this.guardContestWrite(null, row);
+    if (this.table === "tier_picks") return this.guardTierPick(null, row);
+    if (this.table === "season_event_sets" && !this.isPlatformAdmin()) return "platform admin only";
+    return null;
+  }
+
+  guardTierPick(row, existing) {
+    const poolId = row?.pool_id ?? existing?.pool_id;
+    const eventId = row?.pool_event_id ?? existing?.pool_event_id;
+    const profileId = row?.profile_id ?? existing?.profile_id;
+    const event = (this.store.tier_pool_events || []).find(item => same(item.id, eventId));
+    const manages = this.isPlatformAdmin() || this.isCommissionerOf(poolId);
+    if (!manages) {
+      if (!this.viewerEmail()) return "Sign in to save a pick.";
+      if (!same(profileId, this.ownProfileId())) return "you can only change your own picks";
+      if (!this.isActiveMember(poolId)) return "you are not an active member of this pool";
+      if (!tierEventOpen(event)) return "picks are closed for this event";
+    }
+    if (!row?.player_name) return null;
+    const tier = row.tier ?? existing?.tier;
+    const tierRow = (this.store.tier_field_tiers || []).find(item =>
+      same(item.pool_event_id, eventId) && Number(item.tier) === Number(tier) && item.player_name === row.player_name
+    );
+    if (!tierRow) return "that golfer is not in this tier";
     return null;
   }
 
@@ -751,17 +805,22 @@ export function createDemoClient() {
         }
         const id = globalThis.crypto.randomUUID();
         const slugBase = String(args.p_name || "pool").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "pool";
+        const requested = args.p_pool_type || "season";
+        if (!["season", "majors", "signature"].includes(requested)) {
+          return { data: null, error: { message: "choose a season pool or a tier pool" } };
+        }
+        const tier = requested !== "season";
         store.pools.push({
           id,
           name: String(args.p_name || "").trim(),
           slug: `${slugBase}-${args.p_season || 2026}`,
           season: Number(args.p_season) || 2026,
-          pool_type: "season",
+          pool_type: tier ? "tier" : "season",
           status: "active",
           owner_id: me.id,
           invite_code: id.replace(/-/g, "").slice(0, 16),
           invite_enabled: true,
-          settings: {},
+          settings: tier ? { event_set: requested, tier_count: 6, picks_per_tier: 1, scores_that_count: 4, tiebreaker: "next_best" } : {},
         });
         store.pool_memberships.push({
           pool_id: id,
@@ -770,7 +829,32 @@ export function createDemoClient() {
           status: "active",
           joined_at: new Date().toISOString(),
         });
+        if (tier) copyCatalogEvents(store, id, Number(args.p_season) || 2026, requested);
         return { data: id, error: null };
+      }
+      const managesPool = (poolId) => !!me?.is_platform_admin || store.pool_memberships.some(row =>
+        row.pool_id === poolId && row.profile_id === me?.id && row.role === "commissioner" && row.status === "active"
+      );
+      const inPool = (poolId) => !!me?.is_platform_admin || store.pool_memberships.some(row =>
+        row.pool_id === poolId && row.profile_id === me?.id && ["active", "inactive"].includes(row.status)
+      );
+      if (fn === "build_tier_field") {
+        if (!me) return { data: null, error: { message: "sign in first" } };
+        if (!inPool(args.p_pool)) return { data: null, error: { message: "not in this pool" } };
+        return demoBuildTierField(store, args.p_pool, args.p_event);
+      }
+      if (fn === "tier_standings") {
+        if (!me) return { data: null, error: { message: "sign in first" } };
+        if (!inPool(args.p_pool)) return { data: null, error: { message: "not in this pool" } };
+        return demoTierStandings(store, args.p_pool);
+      }
+      if (fn === "update_tier_rules") {
+        if (!managesPool(args.p_pool)) return { data: null, error: { message: "commissioners only" } };
+        return demoUpdateTierRules(store, args.p_pool, args.p_rules);
+      }
+      if (fn === "add_tier_pool_event") {
+        if (!managesPool(args.p_pool)) return { data: null, error: { message: "commissioners only" } };
+        return demoAddTierEvent(store, args.p_pool, args.p_catalog);
       }
       if (fn === "prepare_pool_invites") {
         if (!me) return { data: null, error: { message: "sign in first" } };

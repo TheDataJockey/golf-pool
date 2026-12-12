@@ -15,6 +15,7 @@ import {
   selectPicks,
   selectPoolPicks,
   selectPosts,
+  navItemsForPool,
   showPoolSwitcher,
   upsertPick,
   insertPost,
@@ -22,6 +23,7 @@ import {
   updatePost,
 } from "./pools.js";
 import { resolveRoute } from "./route.js";
+import { NAV } from "./constants.js";
 
 const baggers = { id: "p1", slug: "baggers", name: "Baggers", pool_status: "active", role: "member", membership_status: "active" };
 const warriors = { id: "p2", slug: "weekend-warriors", name: "Weekend Warriors", pool_status: "active", role: "commissioner", membership_status: "active" };
@@ -199,6 +201,14 @@ describe("pool-scoped queries", () => {
     for (const call of pickSelects) {
       expect(call.ops.some(op => op[0] === "eq" && op[1] === "pool_id")).toBe(true);
     }
+  });
+
+  it("shows the tier page for a majors or signature pool and hides it on a season pool", () => {
+    const season = navItemsForPool(NAV, { pool: { pool_type: "season" }, userPools: ["main"], canManage: false });
+    expect(season.map(item => item.id)).not.toContain("tier");
+    expect(season.map(item => item.id)).toContain("mypick");
+    const majors = navItemsForPool(NAV, { pool: { pool_type: "tier" }, userPools: ["main"], canManage: true });
+    expect(majors.map(item => item.id)).toEqual(["tier", "board", "members", "adminmembers"]);
   });
 
   it("keeps picks and posts queries in the pool helpers", () => {

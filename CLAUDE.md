@@ -62,6 +62,7 @@ PGHOST=/tmp PGPORT=5432 PGUSER=postgres sh supabase/tests/run-multipool.sh
 ### Two pool types share most of the schema
 
 - **Season pools** — `profiles` + `pool_memberships` + `picks`. Pool #1 is the original Baggers season.
+- **Tier pools** — `pool_type = 'tier'`, with `settings.event_set` of `majors` or `signature`. The season's events live in `season_event_sets` (platform admin edits that list). A pool copies them into `tier_pool_events`. Picks are `tier_picks` (a member reads only their own). Tiers are built from `golf_predictions.win_pct`. Scoring is in `src/lib/tierPool.js`. This is not Mookie's Pool.
 - **Mookie's Pool ("contest")** — table `contest_members` (a separate member list, not the same rows as `profiles` — a person can exist in one, both, or neither), 5 golfer picks per tournament in `contest_picks`, historical results in `contest_scores`.
 - A member's legacy `pools` array still exists, but the screens decide season-vs-contest tabs from pool membership plus a contest-directory lookup. `loggedInBagger` vs `loggedInMember` in `App.jsx` distinguishes "has a season profile" from "is only a `contest_members` row".
 - Both pools read live tournament data from the shared `weekly_field` table (current OWGR rank + `current_position`), populated by the `get-field` and `get-live-positions` Edge Functions.
