@@ -11,6 +11,15 @@
 // ============================================================
 
 export const SITE_URL = "https://baggersgolf.com";
+
+// The invite link should match the site the person is actually on,
+// including the demo and preview hosts. Fall back to the live site
+// when there is no browser location.
+export function currentSiteOrigin(loc = typeof window === "undefined" ? undefined : window.location) {
+  const origin = loc?.origin;
+  if (typeof origin === "string" && /^https?:\/\//.test(origin)) return origin.replace(/\/$/, "");
+  return SITE_URL;
+}
 export const MIN_PASSWORD = 8;
 
 const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;

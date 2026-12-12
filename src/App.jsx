@@ -26,12 +26,12 @@
 // via Edge Functions).
 // ============================================================
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { supabase } from "./supabase.js";
 import { BG, BG2, BORDER, BILLS_RED, BILLS_WHITE, NAV } from "./lib/constants.js";
 import { DemoBanner, DemoSignIn } from "./demo/DemoChrome.jsx";
 import { tournamentEnd } from "./lib/scoring.js";
-import { canManagePool, confirmJoin, membersForPool, mergePoolEvents, normalizePool, pickCurrentPool, selectPicks, selectPosts, slugFromUrl, withEventCounts } from "./lib/pools.js";
+import { canManagePool, confirmJoin, membersForPool, mergePoolEvents, navItemsForPool, normalizePool, pickCurrentPool, selectPicks, selectPosts, slugFromUrl, withEventCounts } from "./lib/pools.js";
 import { clearJoinCode, POOL_STORAGE_KEY, readJoinAuto, readJoinCode } from "./lib/route.js";
 import { authErrorFromHash, nameFromUser } from "./lib/accounts.js";
 
@@ -57,6 +57,7 @@ import Schedule from "./components/pages/Schedule.jsx";
 import PastSeasons from "./components/pages/PastSeasons.jsx";
 import Members from "./components/pages/Members.jsx";
 import MookiesPool from "./components/pages/MookiesPool.jsx";
+import TierPool from "./components/pages/TierPool.jsx";
 
 export default function App() {
 
@@ -74,6 +75,8 @@ export default function App() {
   // ── Navigation / layout ────────────────────────────────
   const [page,    setPage]    = useState("dashboard");
   const [isMobile,setIsMobile]= useState(window.innerWidth <= 768);
+  const mobileHeader = useRef(null);
+  const [mobileHeaderHeight, setMobileHeaderHeight] = useState(0);
 
   // ── Core data from Supabase ────────────────────────────
   // baggers       — pool members (baggers table)
@@ -136,6 +139,16 @@ export default function App() {
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
   }, []);
+
+  useEffect(() => {
+    const node = mobileHeader.current;
+    if (!isMobile || !node) return undefined;
+    const measure = () => setMobileHeaderHeight(node.offsetHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [isMobile, session?.user?.id]);
 
   // ── Auth initialization ────────────────────────────────
   // Handles three scenarios:
@@ -200,6 +213,12 @@ export default function App() {
     if (session && currentPool?.id) loadPool(currentPool);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, currentPool?.id]);
+
+  useEffect(() => {
+    if (!currentPool?.id) return;
+    if (currentPool.pool_type === "tier") setPage("tier");
+    else setPage(current => (current === "tier" ? "dashboard" : current));
+  }, [currentPool?.id, currentPool?.pool_type]);
 
   async function bootstrap() {
     // The name typed at sign-up rides on the login (user_metadata.name).
@@ -273,18 +292,19 @@ export default function App() {
 
   async function loadPool(pool) {
     const poolId = pool.id;
+    const tier = pool.pool_type === "tier";
     const [picksRes, postsRes, memberRes, eventsRes, profilesRes] = await Promise.all([
-      selectPicks(supabase, poolId),
+      tier ? Promise.resolve({ data: [] }) : selectPicks(supabase, poolId),
       selectPosts(supabase, poolId),
       supabase.from("pool_memberships").select("profile_id, role, status").eq("pool_id", poolId),
-      supabase.from("v_pool_events").select("*").eq("pool_id", poolId),
+      tier ? Promise.resolve({ data: [] }) : supabase.from("v_pool_events").select("*").eq("pool_id", poolId),
       supabase.from("profiles_safe").select("*"),
     ]);
-    const { data: schedule } = await supabase.from("tournaments").select("*").order("week_number");
-    const merged = mergePoolEvents(schedule || tournaments, eventsRes.data || []);
+    const schedule = tier ? null : (await supabase.from("tournaments").select("*").order("week_number")).data;
+    const merged = tier ? [] : mergePoolEvents(schedule || tournaments, eventsRes.data || []);
     setPoolEvents(merged);
     if (schedule) setTournaments(schedule);
-    setPicks(withEventCounts(picksRes.data || [], merged));
+    setPicks(tier ? [] : withEventCounts(picksRes.data || [], merged));
     setPosts(postsRes.data || []);
 
     const manage = canManagePool(myProfile, pool);
@@ -348,7 +368,7 @@ export default function App() {
     setPools(mine);
     const created = mine.find(pool => pool.id === newId) || mine[mine.length - 1];
     if (created) selectPool(created);
-    setPage("adminmembers");
+    setPage(created?.pool_type === "tier" ? "tier" : "adminmembers");
   }
 
   // Re-reads the stored leaderboard while a tournament is on.
@@ -594,13 +614,23 @@ export default function App() {
   const seasonEvents = poolEvents.length ? poolEvents : tournaments;
 
   // "main" on a nav item means the season-pool screens. It is not a pool id.
-  const visibleNav = NAV.filter(item => {
-    const userPools = loggedInBagger?.pools || loggedInMember?.pools || (contestOnly ? ["contest"] : []);
-    if (!item.pools.some(p => userPools.includes(p))) return false;
-    if (item.platformOnly) return !!myProfile?.is_platform_admin;
-    if (item.adminOnly) return managesPool;
-    return true;
+  const userPools = loggedInBagger?.pools || loggedInMember?.pools || (contestOnly ? ["contest"] : []);
+  const visibleNav = navItemsForPool(NAV, {
+    pool: currentPool,
+    userPools,
+    isPlatformAdmin: !!myProfile?.is_platform_admin,
+    canManage: managesPool,
   });
+  const tierPool = currentPool?.pool_type === "tier";
+  const tierSignature = currentPool?.settings?.event_set === "signature";
+  function navLabel(item) {
+    if (item.id !== "tier") return item.label;
+    return tierSignature ? "Signature" : "Majors";
+  }
+  function navIcon(item) {
+    if (item.id === "tier" && tierSignature) return "✨";
+    return item.icon;
+  }
 
   // ══════════════════════════════════════════════════════
   // RENDER
@@ -612,22 +642,26 @@ export default function App() {
 
       {/* ── MOBILE HEADER ── */}
       {m && (
-        <div style={{ position:"fixed", top:demoOffset, left:0, right:0, zIndex:100, background:BG2, borderBottom:`1px solid ${BORDER}` }}>
-          <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"10px 16px" }}>
-            <img src="/Baggers_Logo.png" alt="Baggers Golf Pool" style={{ height:40 }} />
-            <div style={{ display:"flex", alignItems:"center", gap:10 }}>
-              <PoolSwitcher pools={pools} current={currentPool} canCreate={canCreate} onSelect={selectPool} onStart={() => setShowStart(true)} />
-              <button onClick={() => setJoinCode("enter")} style={{ background:"transparent", border:"none", color:"#64748b", fontSize:11, cursor:"pointer", textDecoration:"underline" }}>Join</button>
-              <div style={{ fontSize:11, color:"#64748b" }}>{weekNums.length}/32 wks</div>
+        <div ref={mobileHeader} style={{ position:"fixed", top:demoOffset, left:0, right:0, zIndex:100, background:BG2, borderBottom:`1px solid ${BORDER}` }}>
+          <div style={{ display:"flex", flexWrap:"wrap", alignItems:"center", gap:8, padding:"8px 12px" }}>
+            <img src="/Baggers_Logo.png" alt="Baggers Golf Pool" style={{ height:36, width:"auto", maxWidth:100, flex:"0 0 auto" }} />
+            <div style={{ flex:"1 1 72px", minWidth:0, maxWidth:160 }}>
+              <PoolSwitcher fill pools={pools} current={currentPool} canCreate={canCreate} onSelect={selectPool} onStart={() => setShowStart(true)} />
+            </div>
+            <div style={{ display:"flex", alignItems:"center", gap:8, marginLeft:"auto", flex:"0 0 auto" }}>
+              <HelpLink email={session?.user?.email || ""} poolName={currentPool?.name || ""} page={page} style={{ fontSize: 12, padding: "8px 2px" }} />
+              <button onClick={handleLogout} style={{ background:"rgba(198,12,48,0.15)", border:`1px solid rgba(198,12,48,0.3)`, borderRadius:8, padding:"8px 10px", color:BILLS_RED, fontSize:12, cursor:"pointer", fontFamily:"'DM Sans', sans-serif", fontWeight:600 }}>Out</button>
+            </div>
+            <div style={{ flex:"1 1 100%", display:"flex", alignItems:"center", gap:8, minWidth:0 }}>
+              <button onClick={() => setJoinCode("enter")} style={{ background:"transparent", border:"none", color:"#64748b", fontSize:12, cursor:"pointer", textDecoration:"underline", flex:"0 0 auto", padding:"6px 0" }}>Join</button>
+              <div style={{ fontSize:11, color:"#64748b", flex:"0 0 auto" }}>{tierPool ? (tierSignature ? "Signature" : "Majors") : `${weekNums.length}/32 wks`}</div>
               {(loggedInBagger || loggedInMember) && (
                 <button onClick={() => setShowProfile(true)}
-                  style={{ background:"rgba(255,255,255,0.04)", border:`1px solid ${BORDER}`, borderRadius:20, padding:"4px 10px 4px 4px", cursor:"pointer", display:"flex", alignItems:"center", gap:6 }}>
+                  style={{ background:"rgba(255,255,255,0.04)", border:`1px solid ${BORDER}`, borderRadius:20, padding:"4px 10px 4px 4px", cursor:"pointer", display:"flex", alignItems:"center", gap:6, minWidth:0, maxWidth:"100%" }}>
                   <Avatar bagger={loggedInBagger || loggedInMember} size={24} i={baggers.findIndex(b => b.name === (loggedInBagger || loggedInMember)?.name)} />
-                  <span style={{ fontSize:12, color:BILLS_WHITE, fontWeight:600 }}>{(loggedInBagger || loggedInMember)?.username || (loggedInBagger || loggedInMember)?.name}</span>
+                  <span style={{ fontSize:12, color:BILLS_WHITE, fontWeight:600, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{(loggedInBagger || loggedInMember)?.username || (loggedInBagger || loggedInMember)?.name}</span>
                 </button>
               )}
-              <HelpLink email={session?.user?.email || ""} poolName={currentPool?.name || ""} page={page} style={{ fontSize: 11 }} />
-              <button onClick={handleLogout} style={{ background:"rgba(198,12,48,0.15)", border:`1px solid rgba(198,12,48,0.3)`, borderRadius:8, padding:"6px 12px", color:BILLS_RED, fontSize:12, cursor:"pointer", fontFamily:"'DM Sans', sans-serif", fontWeight:600 }}>Out</button>
             </div>
           </div>
           {/* Mobile tab bar */}
@@ -635,8 +669,8 @@ export default function App() {
             {visibleNav.map(item => (
               <button key={item.id} onClick={() => setPage(item.id)}
                 style={{ flex:"0 0 auto", background:"transparent", border:"none", borderBottom: page === item.id ? `2px solid ${BILLS_RED}` : "2px solid transparent", padding:"8px 14px", color: page === item.id ? BILLS_RED : "#64748b", fontFamily:"'DM Sans', sans-serif", fontSize:10, cursor:"pointer", display:"flex", flexDirection:"column", alignItems:"center", gap:2, minWidth:56, fontWeight: page === item.id ? 600 : 400 }}>
-                <span style={{ fontSize:16 }}>{item.icon}</span>
-                <span style={{ whiteSpace:"nowrap" }}>{item.label}</span>
+                <span style={{ fontSize:16 }}>{navIcon(item)}</span>
+                <span style={{ whiteSpace:"nowrap" }}>{navLabel(item)}</span>
               </button>
             ))}
           </div>
@@ -667,13 +701,13 @@ export default function App() {
             {visibleNav.map(item => (
               <button key={item.id} onClick={() => setPage(item.id)}
                 style={{ background: page === item.id ? "rgba(198,12,48,0.15)" : "transparent", border: page === item.id ? "1px solid rgba(198,12,48,0.4)" : "1px solid transparent", borderRadius:10, padding:"10px 14px", color: page === item.id ? "#ff6b6b" : "#64748b", fontFamily:"'DM Sans', sans-serif", fontSize:14, cursor:"pointer", textAlign:"left", display:"flex", alignItems:"center", gap:10 }}>
-                {item.icon} {item.label}
+                {navIcon(item)} {navLabel(item)}
               </button>
             ))}
           </nav>
             <div style={{ background:"rgba(0,51,141,0.2)", border:`1px solid ${BORDER}`, borderRadius:10, padding:"12px 14px", marginBottom:12 }}>
-            <div style={{ fontSize:10, color:BILLS_RED, letterSpacing:"0.1em", fontWeight:600, marginBottom:4 }}>{currentPool?.season || 2026} SEASON</div>
-            <div style={{ fontSize:12, color:"#94a3b8" }}>{weekNums.length} of 32 weeks complete</div>
+            <div style={{ fontSize:10, color:BILLS_RED, letterSpacing:"0.1em", fontWeight:600, marginBottom:4 }}>{tierPool ? (tierSignature ? "SIGNATURE" : "MAJORS") : `${currentPool?.season || 2026} SEASON`}</div>
+            <div style={{ fontSize:12, color:"#94a3b8" }}>{tierPool ? "Best finishes count" : `${weekNums.length} of 32 weeks complete`}</div>
             <div style={{ marginTop:8 }}>
               <PoolSwitcher pools={pools} current={currentPool} canCreate={canCreate} onSelect={selectPool} onStart={() => setShowStart(true)} />
             </div>
@@ -690,13 +724,13 @@ export default function App() {
       )}
 
       {/* ── MAIN CONTENT AREA ── */}
-      <div style={{ marginLeft: m ? 0 : 210, padding: m ? `${100 + demoOffset}px 16px 24px` : `${32 + demoOffset}px 36px` }}>
+      <div style={{ marginLeft: m ? 0 : 210, padding: m ? `${(mobileHeaderHeight || 168) + demoOffset}px 16px 24px` : `${32 + demoOffset}px 36px` }}>
 
         {/* Page heading (desktop only) */}
         {!m && (
           <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:28, paddingBottom:20, borderBottom:`1px solid ${BORDER}` }}>
             <h1 style={{ fontFamily:"'Playfair Display', serif", fontSize:26, color:BILLS_WHITE, margin:0 }}>
-              {NAV.find(n => n.id === page)?.icon} {NAV.find(n => n.id === page)?.label}
+              {navIcon(NAV.find(n => n.id === page) || {})} {navLabel(NAV.find(n => n.id === page) || { id: page, label: "" })}
             </h1>
             <div style={{ display:"flex", alignItems:"center", gap:8 }}>
               <PoolSwitcher pools={pools} current={currentPool} canCreate={canCreate} onSelect={selectPool} onStart={() => setShowStart(true)} />
@@ -705,7 +739,7 @@ export default function App() {
                 <button onClick={() => setShowStart(true)} style={{ background:"transparent", border:"none", color:"#64748b", fontSize:12, cursor:"pointer", textDecoration:"underline" }}>＋ Start a pool</button>
               )}
               <div style={{ width:8, height:8, borderRadius:"50%", background:BILLS_RED }} />
-              <span style={{ fontSize:12, color:"#64748b" }}>Season Active</span>
+              <span style={{ fontSize:12, color:"#64748b" }}>{tierPool ? "Tier pool" : "Season Active"}</span>
             </div>
           </div>
         )}
@@ -736,6 +770,18 @@ export default function App() {
 
         {page === "history" && (
           <PastSeasons currentPool={currentPool} loggedInBagger={loggedInBagger} supabase={supabase} m={m} />
+        )}
+
+        {page === "tier" && tierPool && (
+          <TierPool
+            supabase={supabase}
+            pool={currentPool}
+            me={loggedInBagger}
+            members={baggers}
+            canManage={managesPool}
+            platformAdmin={!!myProfile?.is_platform_admin}
+            m={m}
+          />
         )}
 
         {page === "members" && (

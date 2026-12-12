@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { BORDER, BILLS_WHITE } from "../lib/constants.js";
 import { showPoolSwitcher } from "../lib/pools.js";
 
-export default function PoolSwitcher({ pools, current, canCreate, onSelect, onStart }) {
+export default function PoolSwitcher({ pools, current, canCreate, onSelect, onStart, fill = false }) {
   const [open, setOpen] = useState(false);
   const [alignRight, setAlignRight] = useState(true);
   const [openUp, setOpenUp] = useState(false);
@@ -30,7 +30,7 @@ export default function PoolSwitcher({ pools, current, canCreate, onSelect, onSt
         }
         setOpen(value => !value);
       }}
-        style={{ background: "rgba(255,255,255,0.06)", border: `1px solid ${BORDER}`, borderRadius: 8, color: BILLS_WHITE, fontSize: 13, fontFamily: "'DM Sans', sans-serif", padding: "6px 10px", maxWidth: 220, cursor: "pointer", textAlign: "left" }}>
+        style={{ background: "rgba(255,255,255,0.06)", border: `1px solid ${BORDER}`, borderRadius: 8, color: BILLS_WHITE, fontSize: 13, fontFamily: "'DM Sans', sans-serif", padding: "6px 10px", width: fill ? "100%" : "auto", maxWidth: fill ? "100%" : 160, minWidth: 0, boxSizing: "border-box", cursor: "pointer", textAlign: "left", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
         {current?.name || "Pool"} ▾
       </button>
       {open && (

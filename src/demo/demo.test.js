@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { computeSeasonTotals } from "../lib/scoring.js";
 import { canManagePool, showPoolSwitcher } from "../lib/pools.js";
 import { createDemoClient } from "./demoClient.js";
+import { TIER_POOL_ID } from "./tierFixture.js";
 import {
   DEMO_ADMIN_EMAIL,
   DEMO_COMMISSIONER_EMAIL,
@@ -316,7 +317,7 @@ describe("demo client", () => {
     }
   });
 
-  it("gives Casey two pools with different standings, and keeps a pick in one pool", async () => {
+  it("gives Casey three pools with different standings, and keeps a pick in one pool", async () => {
     const RealDate = Date;
     installDemoClock(DEMO_NOW);
     try {
@@ -324,7 +325,7 @@ describe("demo client", () => {
       await client.auth.signInWithPassword({ email: DEMO_MEMBER_EMAIL, password: "demo" });
       const { data: mine } = await client.from("v_my_pools").select("*");
       expect(showPoolSwitcher(mine)).toBe(true);
-      expect(mine.map(pool => pool.slug).sort()).toEqual(["baggers-sample", "weekend-warriors"]);
+      expect(mine.map(pool => pool.slug).sort()).toEqual(["baggers-sample", "sunday-majors", "weekend-warriors"]);
 
       const sample = await client.from("picks").select("*, profiles(name)").eq("pool_id", samplePool.id);
       const weekend = await client.from("picks").select("*, profiles(name)").eq("pool_id", weekendPool.id);
@@ -396,6 +397,74 @@ describe("demo client", () => {
     expect(isBlockedDemoUrl("https://api.resend.com/emails")).toBe(true);
     expect(isBlockedDemoUrl("/Baggers_Logo.png")).toBe(false);
     expect(isBlockedDemoUrl("https://fonts.googleapis.com/css2?family=DM+Sans")).toBe(false);
+  });
+});
+
+describe("tier pool demo", () => {
+  it("keeps Casey on her own card, scores the best 4, and locks the closed major", async () => {
+    const RealDate = Date;
+    installDemoClock(DEMO_NOW);
+    try {
+      const client = createDemoClient();
+      await client.auth.signInWithPassword({ email: DEMO_MEMBER_EMAIL, password: "demo" });
+      const casey = profiles.find(person => person.email === DEMO_MEMBER_EMAIL);
+      const avery = profiles.find(person => person.name === "Avery Brooks");
+      const own = await client.from("tier_picks").select("*").eq("pool_id", TIER_POOL_ID);
+      expect(own.data.some(row => row.profile_id === avery.id && row.pool_event_id === 1)).toBe(true);
+      const hidden = await client.from("tier_picks").insert({
+        pool_id: TIER_POOL_ID,
+        profile_id: avery.id,
+        pool_event_id: 2,
+        tier: 1,
+        slot: 1,
+        player_name: "Ace Fairway",
+        dg_id: 91001,
+      });
+      expect(hidden.error?.message).toMatch(/own picks/);
+      expect(own.data.some(row => row.profile_id === casey.id)).toBe(true);
+
+      const standings = await client.rpc("tier_standings", { p_pool: TIER_POOL_ID });
+      const caseyRow = standings.data.find(row => row.profile_id === casey.id);
+      const averyRow = standings.data.find(row => row.profile_id === avery.id);
+      expect(caseyRow.season_score).toBe(10);
+      expect(caseyRow.season_rank).toBe(1);
+      expect(averyRow.season_score).toBe(38);
+      expect(JSON.stringify(standings.data)).not.toContain("Ace Fairway");
+
+      const closed = await client.from("tier_picks").update({ player_name: "Blair Rough" }).eq("pool_id", TIER_POOL_ID).eq("profile_id", casey.id).eq("tier", 1);
+      expect(closed.error?.message).toMatch(/closed/);
+
+      const openEvent = (await client.from("tier_pool_events").select("*").eq("pool_id", TIER_POOL_ID)).data.find(row => row.name === "Sample Open");
+      const saved = await client.from("tier_picks").insert({
+        pool_id: TIER_POOL_ID,
+        profile_id: casey.id,
+        pool_event_id: openEvent.id,
+        tier: 1,
+        slot: 1,
+        player_name: "Ace Fairway",
+        dg_id: 91001,
+      });
+      expect(saved.error).toBeNull();
+    } finally {
+      globalThis.Date = RealDate;
+    }
+  });
+
+  it("lets the commissioner fix a locked card, and a new signature pool starts with nine events", async () => {
+    const client = createDemoClient();
+    await client.auth.signInWithPassword({ email: DEMO_ADMIN_EMAIL, password: "demo" });
+    const casey = profiles.find(person => person.email === DEMO_MEMBER_EMAIL);
+    const fixed = await client.from("tier_picks").update({ player_name: "Blair Rough", dg_id: 91002 }).eq("pool_id", TIER_POOL_ID).eq("profile_id", casey.id).eq("tier", 1);
+    expect(fixed.error).toBeNull();
+
+    await client.auth.signOut();
+    await client.auth.signInWithPassword({ email: DEMO_MEMBER_EMAIL, password: "demo" });
+    const created = await client.rpc("create_pool", { p_name: "Elevated 2027", p_season: 2027, p_pool_type: "signature" });
+    expect(created.error).toBeNull();
+    const events = await client.from("tier_pool_events").select("*").eq("pool_id", created.data);
+    expect(events.data).toHaveLength(9);
+    expect(events.data.map(row => row.name)).toContain("Cadillac Championship");
+    expect(events.data.map(row => row.name)).toContain("THE PLAYERS Championship");
   });
 });
 

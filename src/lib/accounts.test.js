@@ -5,6 +5,7 @@ import {
   createAccount,
   interpretSignUp,
   nameFromUser,
+  currentSiteOrigin,
   signupRedirect,
   validateSignup,
 } from "./accounts.js";
@@ -31,6 +32,15 @@ describe("signupRedirect", () => {
     expect(signupRedirect("a b")).toBe("https://baggersgolf.com/join/a%20b");
     expect(signupRedirect(null)).toBe("https://baggersgolf.com/");
     expect(signupRedirect("enter")).toBe("https://baggersgolf.com/");
+  });
+});
+
+describe("currentSiteOrigin", () => {
+  it("uses the page origin and falls back to the live site", () => {
+    expect(currentSiteOrigin({ origin: "http://localhost:5173" })).toBe("http://localhost:5173");
+    expect(currentSiteOrigin({ origin: "https://golf-pool-zeta.vercel.app" })).toBe("https://golf-pool-zeta.vercel.app");
+    expect(currentSiteOrigin(undefined)).toBe("https://baggersgolf.com");
+    expect(currentSiteOrigin({ origin: "" })).toBe("https://baggersgolf.com");
   });
 });
 
