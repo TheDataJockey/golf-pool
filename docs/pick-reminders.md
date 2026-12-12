@@ -1,24 +1,24 @@
 # Pick reminders
 
-Members who have not picked yet get two emails before the deadline. Each email has one link to that pool's pick page (`/pick?bagger=…&week=…&pool=…`). Replies go to help@baggersgolf.com.
+Three emails, all America/New_York, for each season pool that has reminders on. Each one links to that pool's pick page (`/pick?bagger=…&week=…&pool=…`). Replies go to help@baggersgolf.com. There is no text message.
 
 Nothing sends until both switches are on and the hourly job is scheduled. This file does not turn those on.
 
 ## When a note goes out
 
-The job is hourly, at minute 5 (`5 * * * *`), America/New_York. Most runs send nothing. Each kind is sent once; a later run in the same window sees the send row and skips.
+The job is hourly, at minute 5 (`5 * * * *`). Most runs send nothing. Each kind is sent once per member per event. A later run sees the send row and skips.
 
-Deadlines in this pool are 8:00 AM Eastern (13:00 UTC in winter). A warning three hours before that would be about 5:00 AM, so the second note is the evening before instead.
+Round 1 is `tournaments.start_date`. A normal event starts Thursday. For any other start day, Wednesday means the calendar day before round 1, and Monday means the Monday of that week (the Monday before round 1).
 
-| Kind | When |
-| --- | --- |
-| Morning before | 9:00–11:59 AM Eastern on the calendar day before the deadline. For a Thursday 8:00 AM deadline, that is Wednesday morning. |
-| Last call, early deadline | 7:00–8:59 PM Eastern on the calendar day before, when a 2–5 hour warning would fall before 7:00 AM. That is the usual 8:00 AM deadline. |
-| Last call, later deadline | 2 hours up to 5 hours before the deadline, and only between 7:00 AM and 9:00 PM Eastern. A Wednesday 6:00 PM deadline gets this Wednesday afternoon. |
+| Kind | Who | When |
+| --- | --- | --- |
+| Field is set | Every opted-in member, including people who already picked | The first daytime run on or after that Monday, once `weekly_field` has this event. If the field is not in yet, the next daytime run after it lands. Stops when round 1's calendar day begins. |
+| Morning reminder | Opted-in members who have not picked | 9:00–11:59 AM Eastern the day before round 1. For a Thursday start, that is Wednesday morning. |
+| Last call | Opted-in members who still have not picked | 6:00–6:59 PM Eastern that same day. For a Thursday start, that is Wednesday at 6 PM. The :05 job hits this at 6:05 PM. |
 
-Nothing sends from 9:00 PM through 6:59 AM Eastern, after the deadline, after the person has picked, or for a locked event. Mookie's Pool is not included. A person in two pools can get one pair of notes per pool. Opting out stops every pool.
+Daytime means 7:00 AM through 8:59 PM Eastern. Nothing sends from 9:00 PM through 6:59 AM. Nothing sends after the pick deadline, for a locked event, or for Mookie's Pool. A person in two pools can get one set of notes per pool. Opting out stops every pool.
 
-If the job misses a whole window, that note is skipped. The other window can still send. A failed send is retried on a later run while the window is still open. A claim that never finished is retried after 15 minutes. Resend's idempotency key is `pick-reminder/<pool>/<profile>/<tournament>/<kind>` and lasts 24 hours, so that retry does not deliver a second copy.
+The morning window has three hourly chances (9:05, 10:05, 11:05). The 6 PM last call has one. A failed send is retried on a later run while that window is still open. A claim that never finished is retried after 15 minutes. The field note can still go out on Tuesday or Wednesday morning if Monday had no field. Resend's idempotency key is `pick-reminder/<pool>/<profile>/<tournament>/<kind>` and lasts 24 hours, so a retry does not deliver a second copy.
 
 ## Switches
 

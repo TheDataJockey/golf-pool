@@ -371,7 +371,7 @@ export default function AdminMembersPanel({ baggers, contestMembers, supabase, o
               <div style={{ fontSize: 13, color: BILLS_WHITE, fontWeight: 600 }}>Pick reminders</div>
               <div style={{ fontSize: 12, color: "#94a3b8" }}>
                 {currentPool.pick_reminders_enabled
-                  ? "On for this pool. Members who haven't picked get one email the morning before the deadline, and a last call later. Each person can opt out."
+                  ? "On for this pool. Opted-in members get a note when the field is set, a reminder the morning before round 1, and a 6 PM Eastern last call if they still haven't picked. Each person can opt out."
                   : "Off for this pool. Nothing goes out until you turn it on."}
               </div>
               <button type="button" onClick={() => setReminders(!currentPool.pick_reminders_enabled)} disabled={saving}

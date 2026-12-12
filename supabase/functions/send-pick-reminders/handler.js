@@ -48,6 +48,7 @@ export async function handlePickReminders(req, deps) {
     members: inputs.data.members,
     picks: inputs.data.picks,
     sends: inputs.data.sends,
+    field: inputs.data.field,
   });
 
   if (dryRun) {
@@ -77,6 +78,10 @@ export async function handlePickReminders(req, deps) {
   if (claim.error) return json({ error: "could not reserve reminders" }, 500);
 
   const claimed = Array.isArray(claim.data) ? claim.data : [];
+  const plannedByKey = new Map(planned.map(row => [
+    `${row.poolId}:${row.profileId}:${row.tournamentId}:${row.kind}`,
+    row,
+  ]));
   let sent = 0;
   let failed = 0;
   const paceMs = deps.paceMs ?? 600;
@@ -84,6 +89,7 @@ export async function handlePickReminders(req, deps) {
   for (let i = 0; i < claimed.length; i += 1) {
     const row = claimed[i];
     if (i > 0) await sleep(paceMs);
+    const extra = plannedByKey.get(`${row.pool_id}:${row.profile_id}:${row.tournament_id}:${row.kind}`) || {};
     const mail = reminderEmail({
       kind: row.kind,
       name: row.member_name,
@@ -96,6 +102,8 @@ export async function handlePickReminders(req, deps) {
       profileId: row.profile_id,
       token: row.token,
       functionsBase: deps.supabaseUrl,
+      fieldCount: extra.fieldCount,
+      fieldNames: extra.fieldNames,
     });
     let status = "failed";
     try {

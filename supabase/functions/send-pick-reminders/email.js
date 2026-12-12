@@ -41,6 +41,13 @@ export function unsubscribeLink(token) {
   return `${ORIGIN}/reminders/off?token=${encodeURIComponent(token)}`;
 }
 
+function nameList(names) {
+  const list = (names || []).map(oneLine).filter(Boolean);
+  if (list.length === 0) return "";
+  if (list.length === 1) return list[0];
+  return `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
+}
+
 export function reminderEmail({
   kind,
   name,
@@ -53,6 +60,8 @@ export function reminderEmail({
   profileId,
   token,
   functionsBase,
+  fieldCount,
+  fieldNames,
 }) {
   const who = oneLine(name) || "there";
   const pool = oneLine(poolName) || "your pool";
@@ -61,15 +70,26 @@ export function reminderEmail({
   const when = formatDeadline(deadline);
   const url = pickLink({ profileId, week, poolSlug });
   const off = token ? unsubscribeLink(token) : "";
-  const lastCall = kind === "hours_before";
-  const subject = lastCall
-    ? `Last call: Week ${week} pick closes soon — ${pool}`
-    : `Reminder: Week ${week} pick is still open — ${pool}`;
-  const lead = lastCall
-    ? `${who}, last call for ${pool}. You still haven't picked a golfer for ${event}.`
-    : `${who}, you haven't picked a golfer yet for ${pool} at ${event}.`;
+  const fieldSet = kind === "field_set";
+  const lastCall = kind === "last_call";
+  const count = Number(fieldCount) || 0;
+  const preview = nameList(fieldNames);
+  const subject = fieldSet
+    ? `The field is set: Week ${week} — ${pool}`
+    : lastCall
+      ? `Last call: Week ${week} pick is still open — ${pool}`
+      : `Reminder: Week ${week} pick is still open — ${pool}`;
+  const lead = fieldSet
+    ? `${who}, the field is set for ${event}.`
+    : lastCall
+      ? `${who}, last call for ${pool}. You still haven't picked a golfer for ${event}.`
+      : `${who}, you haven't picked a golfer yet for ${pool} at ${event}.`;
+  const fieldSentence = fieldSet && count
+    ? `${count} player${count === 1 ? "" : "s"} in the field${preview ? `, including ${preview}` : ""}.`
+    : "";
   const text = [
     lead,
+    fieldSentence,
     "",
     `Picks close ${when}.`,
     place ? `Course: ${place}` : "",
@@ -107,10 +127,11 @@ export function reminderEmail({
           <tr>
             <td style="padding:32px 28px;font-family:Georgia,'Times New Roman',serif;color:#ffffff;">
               <div style="font-family:Arial,Helvetica,sans-serif;font-size:12px;letter-spacing:0.14em;color:#C60C30;font-weight:700;">BAGGERS GOLF POOL</div>
-              <h1 style="margin:12px 0 8px;font-size:28px;line-height:1.2;font-weight:700;">${lastCall ? "Last call" : "Your pick is still open"}</h1>
+              <h1 style="margin:12px 0 8px;font-size:28px;line-height:1.2;font-weight:700;">${fieldSet ? "The field is set" : lastCall ? "Last call" : "Your pick is still open"}</h1>
               <p style="margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#e2e8f0;">
                 ${escapeHtml(lead)}
               </p>
+              ${fieldSentence ? `<p style="margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#e2e8f0;">${escapeHtml(fieldSentence)}</p>` : ""}
               <p style="margin:0 0 20px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#e2e8f0;">
                 Picks close <strong style="color:#ffffff;">${escapeHtml(when)}</strong>${place ? ` · ${escapeHtml(place)}` : ""}.
               </p>

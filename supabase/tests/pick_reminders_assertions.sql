@@ -134,7 +134,7 @@ select coalesce(jsonb_agg(jsonb_build_object(
   'pool_id', m.pool_id,
   'profile_id', m.profile_id,
   'tournament_id', '99999999-9999-4999-8999-999999999901',
-  'kind', 'day_before'
+  'kind', 'morning_before'
 )), '[]'::jsonb) as rows
 from public.pool_memberships m
 where m.pool_id = '00000000-0000-4000-8000-000000000001';
@@ -183,14 +183,14 @@ select public._assert(
 update public.pick_reminder_sends
    set status = 'failed', sent_at = null
  where profile_id = (select id from public.profiles where email = 'brian@example.com')
-   and kind = 'day_before';
+   and kind = 'morning_before';
 
 select public._assert(
   (select count(*) from public.claim_pick_reminders((select rows from _claim), timestamptz '2026-12-16 16:00:00+00')) = 1,
   'a failed reminder can be reserved again'
 );
 select public._assert(
-  (select count(*) from public.pick_reminder_sends where profile_id = (select id from public.profiles where email = 'brian@example.com') and kind = 'day_before') = 1,
+  (select count(*) from public.pick_reminder_sends where profile_id = (select id from public.profiles where email = 'brian@example.com') and kind = 'morning_before') = 1,
   'the retry does not insert a second row'
 );
 
@@ -199,7 +199,7 @@ update _claim set rows = (
     'pool_id', m.pool_id,
     'profile_id', m.profile_id,
     'tournament_id', '99999999-9999-4999-8999-999999999901',
-    'kind', 'hours_before'
+    'kind', 'last_call'
   )), '[]'::jsonb)
   from public.pool_memberships m
   where m.pool_id = '00000000-0000-4000-8000-000000000001'
@@ -228,7 +228,24 @@ select public._assert(
       (select id from public.profiles where email = 'chad@example.com'),
       (select id from public.profiles where email = 'brian@example.com')
     )),
-  'someone who already picked is left out'
+  'someone who already picked is left out of the last call'
+);
+
+update _claim set rows = (
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'pool_id', m.pool_id,
+    'profile_id', m.profile_id,
+    'tournament_id', '99999999-9999-4999-8999-999999999901',
+    'kind', 'field_set'
+  )), '[]'::jsonb)
+  from public.pool_memberships m
+  where m.pool_id = '00000000-0000-4000-8000-000000000001'
+);
+
+select public._assert(
+  (select count(*) from public.claim_pick_reminders((select rows from _claim), timestamptz '2026-12-16 16:00:00+00'))
+  = (select count(*) from public.pool_memberships where pool_id = '00000000-0000-4000-8000-000000000001' and status = 'active' and profile_id <> (select id from public.profiles where email = 'chad@example.com')),
+  'the field note still goes to someone who already picked'
 );
 
 update public.pool_tournaments

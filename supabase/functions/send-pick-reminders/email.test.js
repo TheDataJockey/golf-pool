@@ -3,7 +3,7 @@ import { reminderEmail } from "./email.js";
 
 describe("reminderEmail", () => {
   const mail = reminderEmail({
-    kind: "day_before",
+    kind: "morning_before",
     name: "Casey <script>",
     poolName: "Baggers",
     poolSlug: "baggers",
@@ -30,9 +30,9 @@ describe("reminderEmail", () => {
     expect(mail.headers["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
   });
 
-  it("uses a last-call subject for the second note", () => {
+  it("uses a last-call subject for the 6 PM note", () => {
     const last = reminderEmail({
-      kind: "hours_before",
+      kind: "last_call",
       name: "Casey",
       poolName: "Baggers",
       poolSlug: "baggers",
@@ -44,5 +44,26 @@ describe("reminderEmail", () => {
     });
     expect(last.subject).toContain("Last call");
     expect(last.html).toContain("Make your pick");
+  });
+
+  it("announces the field without treating names as markup", () => {
+    const note = reminderEmail({
+      kind: "field_set",
+      name: "Casey",
+      poolName: "Baggers",
+      poolSlug: "baggers",
+      week: 17,
+      eventName: "THE CJ CUP",
+      deadline: "2026-05-21T12:00:00Z",
+      profileId: "a",
+      token: "11111111-1111-4111-8111-111111111111",
+      fieldCount: 2,
+      fieldNames: ["Scheffler", "A <b>Name</b>"],
+    });
+    expect(note.subject).toBe("The field is set: Week 17 — Baggers");
+    expect(note.html).toContain("The field is set");
+    expect(note.html).toContain("2 players in the field");
+    expect(note.html).toContain("A &lt;b&gt;Name&lt;/b&gt;");
+    expect(note.html).not.toContain("<b>Name</b>");
   });
 });

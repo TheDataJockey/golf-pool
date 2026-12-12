@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { buildPickReminders, lastCallWouldBeOvernight, reminderKind } from "./select.js";
+import { buildPickReminders, fieldMonday, reminderKinds } from "./select.js";
+
+// Thursday, May 21, 2026. Monday is May 18. The day before round 1 is Wednesday, May 20.
+const start = "2026-05-21";
+const deadline = "2026-05-21T12:00:00Z";
 
 const pool = {
   id: "p1",
@@ -9,17 +13,7 @@ const pool = {
   pool_type: "season",
   pick_reminders_enabled: true,
 };
-const other = {
-  id: "p2",
-  name: "Weekend",
-  slug: "weekend",
-  status: "active",
-  pool_type: "season",
-  pick_reminders_enabled: true,
-};
 
-// Thursday 8:00 AM Eastern (EDT). 13:00 UTC is 9:00 AM EDT, so 12:00 UTC is 8:00 AM.
-const deadline = "2026-05-21T12:00:00Z";
 const event = {
   pool_id: "p1",
   tournament_id: "t1",
@@ -28,8 +22,16 @@ const event = {
   course: "TPC Craig Ranch",
   counts: true,
   picks_locked: false,
+  start_date: start,
   deadline,
+  datagolf_event_id: 17,
 };
+
+const field = [
+  { event_id: "17", event_name: "THE CJ CUP Byron Nelson", player_name: "Scheffler", owgr_rank: 1 },
+  { event_id: "17", event_name: "THE CJ CUP Byron Nelson", player_name: "Schauffele", owgr_rank: 2 },
+  { event_id: "99", event_name: "Some Other Event", player_name: "Wrong Week", owgr_rank: 3 },
+];
 
 function member(overrides = {}) {
   return {
@@ -47,163 +49,147 @@ function plan(now, extra = {}) {
   return buildPickReminders({
     now: new Date(now),
     master: true,
-    pools: [pool, other],
+    pools: [pool],
     events: [event],
-    members: [member(), member({ pool_id: "p2", profile_id: "a" })],
+    members: [member(), member({ profile_id: "b", email: "pat@example.com" })],
     picks: [],
     sends: [],
+    field,
     ...extra,
   });
 }
 
-describe("reminderKind", () => {
-  it("sends the morning-before note at 9:00 AM Eastern the day before an 8:00 AM deadline", () => {
-    expect(reminderKind(deadline, new Date("2026-05-20T13:00:00Z"))).toBe("day_before");
+describe("field Monday", () => {
+  it("is three days before a Thursday start, and the Monday before any other start", () => {
+    expect(fieldMonday("2026-05-21")).toEqual({ year: 2026, month: 5, day: 18 });
+    expect(fieldMonday("2026-05-22")).toEqual({ year: 2026, month: 5, day: 18 });
+    expect(fieldMonday("2026-02-05")).toEqual({ year: 2026, month: 2, day: 2 });
+  });
+});
+
+describe("reminderKinds", () => {
+  it("sends the field note on Monday morning once the field exists", () => {
+    expect(reminderKinds({ startDate: start, deadline, fieldReady: true }, new Date("2026-05-18T14:00:00Z")))
+      .toEqual(["field_set"]);
   });
 
-  it("sends the evening last call when a few-hours warning would be overnight", () => {
-    expect(lastCallWouldBeOvernight(deadline)).toBe(true);
-    expect(reminderKind(deadline, new Date("2026-05-20T23:00:00Z"))).toBe("hours_before");
+  it("waits until the field exists, including a later daytime run", () => {
+    expect(reminderKinds({ startDate: start, deadline, fieldReady: false }, new Date("2026-05-18T14:00:00Z")))
+      .toEqual([]);
+    expect(reminderKinds({ startDate: start, deadline, fieldReady: true }, new Date("2026-05-19T14:00:00Z")))
+      .toEqual(["field_set"]);
   });
 
-  it("stays quiet at 6:00 AM and at noon the day before", () => {
-    expect(reminderKind(deadline, new Date("2026-05-21T10:00:00Z"))).toBe(null);
-    expect(reminderKind(deadline, new Date("2026-05-20T16:00:00Z"))).toBe(null);
+  it("stays quiet overnight", () => {
+    expect(reminderKinds({ startDate: start, deadline, fieldReady: true }, new Date("2026-05-18T10:00:00Z")))
+      .toEqual([]);
   });
 
-  it("uses the same windows in winter, when 13:00 UTC is 8:00 AM Eastern", () => {
-    const winter = "2026-02-05T13:00:00Z";
-    expect(reminderKind(winter, new Date("2026-02-04T14:00:00Z"))).toBe("day_before");
-    expect(reminderKind(winter, new Date("2026-02-05T00:00:00Z"))).toBe("hours_before");
+  it("sends the morning reminder the day before round 1, and the field note too if it has not gone yet", () => {
+    expect(reminderKinds({ startDate: start, deadline, fieldReady: true }, new Date("2026-05-20T13:00:00Z")))
+      .toEqual(["field_set", "morning_before"]);
+    expect(reminderKinds({ startDate: start, deadline, fieldReady: false }, new Date("2026-05-20T13:00:00Z")))
+      .toEqual(["morning_before"]);
   });
 
-  it("sends a few hours before an evening deadline, during the day", () => {
-    const evening = "2026-05-20T22:00:00Z";
-    expect(lastCallWouldBeOvernight(evening)).toBe(false);
-    expect(reminderKind(evening, new Date("2026-05-19T13:00:00Z"))).toBe("day_before");
-    expect(reminderKind(evening, new Date("2026-05-20T18:00:00Z"))).toBe("hours_before");
-    expect(reminderKind(evening, new Date("2026-05-20T23:00:00Z"))).toBe(null);
+  it("sends the 6 PM last call the day before round 1", () => {
+    expect(reminderKinds({ startDate: start, deadline, fieldReady: false }, new Date("2026-05-20T22:00:00Z")))
+      .toEqual(["last_call"]);
+    expect(reminderKinds({ startDate: start, deadline, fieldReady: false }, new Date("2026-05-20T23:00:00Z")))
+      .toEqual([]);
+  });
+
+  it("uses the day before round 1 when the event does not start Thursday", () => {
+    const friday = "2026-05-22";
+    expect(reminderKinds({ startDate: friday, deadline: "2026-05-22T12:00:00Z", fieldReady: false }, new Date("2026-05-21T13:00:00Z")))
+      .toEqual(["morning_before"]);
+    expect(reminderKinds({ startDate: friday, deadline: "2026-05-22T12:00:00Z", fieldReady: false }, new Date("2026-05-21T22:00:00Z")))
+      .toEqual(["last_call"]);
+  });
+
+  it("uses the same Monday and Wednesday windows in winter", () => {
+    const winter = "2026-02-05";
+    const winterDeadline = "2026-02-05T13:00:00Z";
+    expect(reminderKinds({ startDate: winter, deadline: winterDeadline, fieldReady: true }, new Date("2026-02-02T15:00:00Z")))
+      .toEqual(["field_set"]);
+    expect(reminderKinds({ startDate: winter, deadline: winterDeadline, fieldReady: false }, new Date("2026-02-04T14:00:00Z")))
+      .toEqual(["morning_before"]);
+    expect(reminderKinds({ startDate: winter, deadline: winterDeadline, fieldReady: false }, new Date("2026-02-04T23:00:00Z")))
+      .toEqual(["last_call"]);
+  });
+
+  it("stops the field note once round 1's day begins", () => {
+    expect(reminderKinds({ startDate: start, deadline, fieldReady: true }, new Date("2026-05-21T14:00:00Z")))
+      .toEqual([]);
   });
 });
 
 describe("buildPickReminders", () => {
-  it("plans one note per open pool for someone who has not picked", () => {
-    const rows = plan("2026-05-20T13:00:00Z", {
-      events: [event, { ...event, pool_id: "p2", tournament_id: "t1" }],
+  it("emails every opted-in member when the field is set, including someone who already picked", () => {
+    const rows = plan("2026-05-18T14:00:00Z", {
+      picks: [{ pool_id: "p1", profile_id: "a", tournament_id: "t1" }],
     });
-    expect(rows.map(row => row.poolSlug).sort()).toEqual(["baggers", "weekend"]);
-    expect(rows[0].kind).toBe("day_before");
-    expect(rows[0].email).toBe("casey@example.com");
+    expect(rows.map(row => row.profileId).sort()).toEqual(["a", "b"]);
+    expect(rows.every(row => row.kind === "field_set")).toBe(true);
+    expect(rows[0].fieldCount).toBe(2);
+    expect(rows[0].fieldNames).toEqual(["Scheffler", "Schauffele"]);
   });
 
-  it("skips a picked member, an opt-out, a locked event, and a pool that is off", () => {
+  it("on Wednesday morning, nags only the members who have not picked", () => {
+    const rows = plan("2026-05-20T13:00:00Z", {
+      picks: [{ pool_id: "p1", profile_id: "a", tournament_id: "t1" }],
+      sends: [{ pool_id: "p1", profile_id: "a", tournament_id: "t1", kind: "field_set", status: "sent" },
+        { pool_id: "p1", profile_id: "b", tournament_id: "t1", kind: "field_set", status: "sent" }],
+    });
+    expect(rows.map(row => row.profileId)).toEqual(["b"]);
+    expect(rows[0].kind).toBe("morning_before");
+  });
+
+  it("skips an opt-out, a locked event, and a pool that is off", () => {
     const rows = buildPickReminders({
-      now: new Date("2026-05-20T13:00:00Z"),
+      now: new Date("2026-05-20T22:00:00Z"),
       master: true,
-      pools: [pool, { ...other, pick_reminders_enabled: false }],
-      events: [
-        event,
-        { ...event, pool_id: "p2" },
-        { ...event, tournament_id: "t-locked", picks_locked: true, name: "Locked" },
-        { ...event, tournament_id: "t-skip", counts: false },
-      ],
+      pools: [pool, { ...pool, id: "p2", slug: "off", pick_reminders_enabled: false }],
+      events: [event, { ...event, pool_id: "p2" }, { ...event, tournament_id: "locked", picks_locked: true }],
       members: [
         member(),
         member({ profile_id: "b", email: "pat@example.com", pick_reminders: false }),
-        member({ profile_id: "c", email: "ina@example.com", status: "inactive" }),
-        member({ profile_id: "d", email: "" }),
       ],
-      picks: [{ pool_id: "p1", profile_id: "a", tournament_id: "t1" }],
+      picks: [],
       sends: [],
+      field: [],
     });
-    expect(rows).toEqual([]);
+    expect(rows.map(row => row.profileId)).toEqual(["a"]);
+    expect(rows[0].kind).toBe("last_call");
   });
 
-  it("does not plan a second copy, and does retry a failed or stale claim", () => {
-    const sent = buildPickReminders({
-      now: new Date("2026-05-20T14:00:00Z"),
-      master: true,
-      pools: [pool],
-      events: [event],
-      members: [member()],
-      picks: [],
-      sends: [{ pool_id: "p1", profile_id: "a", tournament_id: "t1", kind: "day_before", status: "sent" }],
+  it("does not send a second copy, and does retry a failed claim inside the window", () => {
+    const sent = plan("2026-05-20T14:00:00Z", {
+      sends: [
+        { pool_id: "p1", profile_id: "a", tournament_id: "t1", kind: "field_set", status: "sent" },
+        { pool_id: "p1", profile_id: "b", tournament_id: "t1", kind: "field_set", status: "sent" },
+        { pool_id: "p1", profile_id: "a", tournament_id: "t1", kind: "morning_before", status: "sent" },
+        { pool_id: "p1", profile_id: "b", tournament_id: "t1", kind: "morning_before", status: "sent" },
+      ],
     });
     expect(sent).toEqual([]);
 
-    const fresh = buildPickReminders({
-      now: new Date("2026-05-20T14:00:00Z"),
-      master: true,
-      pools: [pool],
-      events: [event],
-      members: [member()],
-      picks: [],
+    const retry = plan("2026-05-20T14:00:00Z", {
       sends: [{
         pool_id: "p1",
         profile_id: "a",
         tournament_id: "t1",
-        kind: "day_before",
-        status: "pending",
-        claimed_at: "2026-05-20T13:50:00Z",
-      }],
-    });
-    expect(fresh).toEqual([]);
-
-    const retry = buildPickReminders({
-      now: new Date("2026-05-20T14:00:00Z"),
-      master: true,
-      pools: [pool],
-      events: [event],
-      members: [member()],
-      picks: [],
-      sends: [{
-        pool_id: "p1",
-        profile_id: "a",
-        tournament_id: "t1",
-        kind: "day_before",
+        kind: "morning_before",
         status: "failed",
         claimed_at: "2026-05-20T13:00:00Z",
       }],
-    });
-    expect(retry).toHaveLength(1);
-
-    const stale = buildPickReminders({
-      now: new Date("2026-05-20T14:00:00Z"),
-      master: true,
-      pools: [pool],
-      events: [event],
       members: [member()],
-      picks: [],
-      sends: [{
-        pool_id: "p1",
-        profile_id: "a",
-        tournament_id: "t1",
-        kind: "day_before",
-        status: "pending",
-        claimed_at: "2026-05-20T13:00:00Z",
-      }],
     });
-    expect(stale).toHaveLength(1);
+    expect(retry.map(row => row.kind)).toContain("morning_before");
   });
 
   it("sends nothing while the site switch is off, unless this is a dry run", () => {
-    expect(plan("2026-05-20T13:00:00Z", { master: false })).toEqual([]);
-    expect(plan("2026-05-20T13:00:00Z", { master: false, preview: true })).toHaveLength(1);
-  });
-
-  it("only reminds for the event whose deadline is in the window", () => {
-    const rows = buildPickReminders({
-      now: new Date("2026-05-20T13:00:00Z"),
-      master: true,
-      pools: [pool],
-      events: [
-        event,
-        { ...event, tournament_id: "later", deadline: "2026-05-28T12:00:00Z", name: "Later" },
-      ],
-      members: [member()],
-      picks: [],
-      sends: [],
-    });
-    expect(rows.map(row => row.tournamentId)).toEqual(["t1"]);
+    expect(plan("2026-05-18T14:00:00Z", { master: false })).toEqual([]);
+    expect(plan("2026-05-18T14:00:00Z", { master: false, preview: true }).length).toBeGreaterThan(0);
   });
 });

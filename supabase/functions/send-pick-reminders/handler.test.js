@@ -18,7 +18,9 @@ const inputs = {
     course: "TPC Craig Ranch",
     counts: true,
     picks_locked: false,
+    start_date: "2026-05-21",
     deadline: "2026-05-21T12:00:00Z",
+    datagolf_event_id: 17,
   }],
   members: [{
     pool_id: "p1",
@@ -30,6 +32,7 @@ const inputs = {
   }],
   picks: [],
   sends: [],
+  field: [],
 };
 
 function client(state) {
@@ -45,7 +48,7 @@ function client(state) {
             pool_id: "p1",
             profile_id: "a",
             tournament_id: "t1",
-            kind: "day_before",
+            kind: "morning_before",
             email: "casey@example.com",
             member_name: "Casey",
             pool_name: "Baggers",
@@ -131,7 +134,7 @@ describe("handlePickReminders", () => {
     expect(await res.json()).toEqual({ ok: true, sent: 1, failed: 0 });
     expect(sent).toHaveLength(1);
     expect(sent[0].url).toBe("https://api.resend.com/emails");
-    expect(sent[0].init.headers["Idempotency-Key"]).toBe("pick-reminder/p1/a/t1/day_before");
+    expect(sent[0].init.headers["Idempotency-Key"]).toBe("pick-reminder/p1/a/t1/morning_before");
     const payload = JSON.parse(sent[0].init.body);
     expect(payload.from).toBe("picks@baggersgolf.com");
     expect(payload.reply_to).toBe("help@baggersgolf.com");

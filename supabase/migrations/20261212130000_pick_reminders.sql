@@ -67,7 +67,7 @@ create table if not exists public.pick_reminder_sends (
   pool_id uuid not null references public.pools (id) on delete cascade,
   profile_id uuid not null references public.profiles (id) on delete cascade,
   tournament_id uuid not null references public.tournaments (id) on delete cascade,
-  kind text not null check (kind in ('day_before', 'hours_before')),
+  kind text not null check (kind in ('field_set', 'morning_before', 'last_call')),
   status text not null default 'pending' check (status in ('pending', 'sent', 'failed')),
   claimed_at timestamptz not null default now(),
   sent_at timestamptz,
@@ -266,6 +266,8 @@ as $$
           'course', t.course,
           'counts', pt.counts,
           'picks_locked', (coalesce(t.picks_locked, false) or pt.picks_locked),
+          'start_date', t.start_date,
+          'datagolf_event_id', t.datagolf_event_id,
           'deadline', coalesce(pt.pick_deadline, t.pick_deadline)
         ))
         from public.pool_tournaments pt
@@ -309,6 +311,15 @@ as $$
         ))
         from public.pick_reminder_sends s
         where s.claimed_at > pg_catalog.now() - interval '21 days'
+      ), '[]'::jsonb),
+      'field', coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'player_name', wf.player_name,
+          'event_name', wf.event_name,
+          'event_id', wf.event_id,
+          'owgr_rank', wf.owgr_rank
+        ))
+        from public.weekly_field wf
       ), '[]'::jsonb)
     )
   end;
@@ -362,7 +373,7 @@ begin
       (row->>'tournament_id')::uuid as tournament_id,
       row->>'kind' as kind
     from jsonb_array_elements(coalesce(p_rows, '[]'::jsonb)) row
-    where row->>'kind' in ('day_before', 'hours_before')
+    where row->>'kind' in ('field_set', 'morning_before', 'last_call')
       and (row->>'pool_id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
       and (row->>'profile_id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
       and (row->>'tournament_id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
@@ -394,12 +405,18 @@ begin
     join public.tournaments t
       on t.id = i.tournament_id
      and coalesce(t.picks_locked, false) = false
-    where coalesce(pt.pick_deadline, t.pick_deadline) > v_now
-      and not exists (
-        select 1 from public.picks pk
-        where pk.pool_id = i.pool_id
-          and pk.bagger_id = i.profile_id
-          and pk.tournament_id = i.tournament_id
+    where (
+        coalesce(pt.pick_deadline, t.pick_deadline) is null
+        or coalesce(pt.pick_deadline, t.pick_deadline) > v_now
+      )
+      and (
+        i.kind = 'field_set'
+        or not exists (
+          select 1 from public.picks pk
+          where pk.pool_id = i.pool_id
+            and pk.bagger_id = i.profile_id
+            and pk.tournament_id = i.tournament_id
+        )
       )
   ),
   upserted as (

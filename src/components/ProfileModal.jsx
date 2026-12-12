@@ -180,7 +180,7 @@ export default function ProfileModal({
               <div style={{ fontSize: 13, color: BILLS_WHITE, fontWeight: 700, marginBottom: 4 }}>Pick reminders</div>
               <div style={{ fontSize: 12, color: "#94a3b8", marginBottom: 10 }}>
                 {profileData.pick_reminders
-                  ? "On. One email if you haven't picked, for every pool. One click turns them off."
+                  ? "On. A note when the field is set, then reminders if you haven't picked. This covers every pool. One click turns them off."
                   : "Off for every pool. One click turns them back on."}
               </div>
               <button type="button" onClick={() => setPickReminders(!profileData.pick_reminders)} disabled={reminderSaving}
