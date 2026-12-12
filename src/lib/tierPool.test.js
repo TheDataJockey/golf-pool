@@ -111,6 +111,41 @@ describe("scoring", () => {
   it("uses the sum of every pick when that tiebreaker is selected", () => {
     expect(cardScore([1, 2, 3, 9], 2)).toEqual({ counting: 3, nextBest: 3, total: 15 });
   });
+
+  it("keeps the highest earnings in money mode and scores a missed cut as zero", () => {
+    const rules = { tier_count: 2, picks_per_tier: 1, scores_that_count: 1, tiebreaker: "next_best", score_mode: "money" };
+    const results = [
+      { event_id: 1, player_name: "Rich", earnings: 5000, made_cut: true, finish_position: 1 },
+      { event_id: 1, player_name: "Mid", earnings: 1000, made_cut: true, finish_position: 2 },
+      { event_id: 1, player_name: "Cut", earnings: null, made_cut: false, finish_position: null },
+    ];
+    const card = scoreSettledCard(
+      [{ player_name: "Rich" }, { player_name: "Cut" }],
+      results,
+      rules,
+    );
+    expect(card.counting).toBe(5000);
+    expect(card.nextBest).toBe(0);
+    const standings = buildTierStandings({
+      rules,
+      events: [{ id: 1, name: "Purse", counts: true, golf_event_id: 1, winner_name: "Rich" }],
+      results,
+      members: [
+        { profile_id: "low", name: "Low", status: "active" },
+        { profile_id: "high", name: "High", status: "active" },
+      ],
+      picks: [
+        { profile_id: "low", pool_event_id: 1, player_name: "Mid" },
+        { profile_id: "low", pool_event_id: 1, player_name: "Cut" },
+        { profile_id: "high", pool_event_id: 1, player_name: "Rich" },
+        { profile_id: "high", pool_event_id: 1, player_name: "Mid" },
+      ],
+    });
+    expect(standings.map(row => [row.name, row.season_score, row.season_rank])).toEqual([
+      ["High", 5000, 1],
+      ["Low", 1000, 2],
+    ]);
+  });
 });
 
 describe("rules", () => {
@@ -164,7 +199,11 @@ describe("2027 event list", () => {
       if (event.start_date) expect(sql).toContain(event.start_date);
       if (event.end_date) expect(sql).toContain(event.end_date);
     }
-    expect(sql).toContain("(2027, 'signature', 11, 'THE PLAYERS Championship', null, null, 9, true)");
+    expect(sql).toContain("(2027, 'signature', 11, 'THE PLAYERS Championship', date '2027-03-11', date '2027-03-14', 4, true)");
+    expect(sql).toContain("date '2027-04-08', date '2027-04-11'");
+    expect(sql).toContain("date '2027-05-20', date '2027-05-23'");
+    expect(sql).toContain("date '2027-06-17', date '2027-06-20'");
+    expect(sql).toContain("date '2027-07-15', date '2027-07-18'");
     for (const event of MAJORS_2027) {
       expect(sql).toContain(event.name);
       expect(sql).toContain(String(event.datagolf_event_id));

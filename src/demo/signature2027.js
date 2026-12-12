@@ -13,12 +13,12 @@ export const SIGNATURE_2027 = [
   { name: "Truist Championship", datagolf_event_id: 480, start_date: "2027-05-13", end_date: "2027-05-16" },
   { name: "Memorial Tournament", datagolf_event_id: 23, start_date: "2027-06-03", end_date: "2027-06-06" },
   { name: "Travelers Championship", datagolf_event_id: 34, start_date: "2027-06-24", end_date: "2027-06-27" },
-  { name: "THE PLAYERS Championship", datagolf_event_id: 11, start_date: null, end_date: null },
+  { name: "THE PLAYERS Championship", datagolf_event_id: 11, start_date: "2027-03-11", end_date: "2027-03-14" },
 ];
 
 export const MAJORS_2027 = [
-  { name: "Masters Tournament", datagolf_event_id: 14 },
-  { name: "PGA Championship", datagolf_event_id: 33 },
-  { name: "U.S. Open", datagolf_event_id: 26 },
-  { name: "The Open", datagolf_event_id: 100 },
+  { name: "Masters Tournament", datagolf_event_id: 14, start_date: "2027-04-08", end_date: "2027-04-11" },
+  { name: "PGA Championship", datagolf_event_id: 33, start_date: "2027-05-20", end_date: "2027-05-23" },
+  { name: "U.S. Open", datagolf_event_id: 26, start_date: "2027-06-17", end_date: "2027-06-20" },
+  { name: "The Open", datagolf_event_id: 100, start_date: "2027-07-15", end_date: "2027-07-18" },
 ];

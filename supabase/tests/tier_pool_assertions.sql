@@ -146,7 +146,8 @@ select (select id from _made where kind = 'maj'),
        t.pool_event_id, t.tier, 1, t.player_name, t.dg_id
 from public.tier_field_tiers t
 where t.rank_in_field % 2 = 0;
-select public._assert(public._try($$select public.build_tier_field((select id from _made where kind = 'maj'), (select pool_event_id from public.tier_picks limit 1))$$) like '%tiers stay%', 'tiers freeze once picks are in');
+select public._assert(public._try($$select public.build_tier_field((select id from _made where kind = 'maj'), (select pool_event_id from public.tier_picks limit 1))$$) like '%tiers stay%', 'an ordinary rebuild does not wipe cards');
+select public._assert(public._try($$select public.rebuild_tier_field((select id from _made where kind = 'maj'), (select pool_event_id from public.tier_picks limit 1), 'nope')$$) like '%event name%', 'the event name has to be typed');
 select public._assert(public._try($$select public.update_tier_rules((select id from _made where kind = 'maj'), '{"tier_count":4}'::jsonb)$$) like '%clear every pick%', 'tier count stays put while cards exist');
 select public._assert(public._try($$select public.update_tier_rules((select id from _made where kind = 'maj'), '{"scores_that_count":5,"tiebreaker":"total"}'::jsonb)$$) is null, 'how many count can change');
 select public.update_tier_rules((select id from _made where kind = 'maj'), '{"tier_count":6,"picks_per_tier":1,"scores_that_count":4,"tiebreaker":"next_best"}'::jsonb);
@@ -162,8 +163,27 @@ from generate_series(1, 12) n;
 
 set role authenticated;
 select public._as('authenticated', 'bob.tier@example.com', 'bbbb0000-0000-4000-8000-0000000000b1');
-select public._assert((select count(*) from public.tier_picks where profile_id = (select profile_id from _who where who = 'alice')) = 0, 'a member cannot read another card');
+select public._assert((select start_date from public.tier_pool_events where pool_id = (select id from _made where kind = 'maj') and datagolf_event_id = 14) = date '2027-04-08', 'Masters date is copied onto the pool');
+select public._assert((select start_date from public.season_event_sets where season = 2027 and datagolf_event_id = 11) = date '2027-03-11', 'Players starts March 11');
+select public._assert((select end_date from public.season_event_sets where season = 2027 and datagolf_event_id = 100) = date '2027-07-18', 'The Open ends July 18');
+select public._assert((select count(*) from public.tier_picks where profile_id = (select profile_id from _who where who = 'alice')) = 0, 'a member cannot read another card before the start');
 select public._assert((select count(*) from public.tier_picks where profile_id = (select profile_id from _who where who = 'bob')) = 6, 'a member can read their own card');
+reset role;
+select set_config('request.jwt.claims', '', false);
+update public.tier_pool_events
+   set start_date = current_date - 1
+ where pool_id = (select id from _made where kind = 'maj') and datagolf_event_id = 14;
+set role authenticated;
+select public._as('authenticated', 'bob.tier@example.com', 'bbbb0000-0000-4000-8000-0000000000b1');
+select public._assert((select count(*) from public.tier_picks where profile_id = (select profile_id from _who where who = 'alice')) = 6, 'a member can read every card after the start');
+reset role;
+select set_config('request.jwt.claims', '', false);
+update public.tier_pool_events
+   set start_date = date '2027-04-08'
+ where pool_id = (select id from _made where kind = 'maj') and datagolf_event_id = 14;
+set role authenticated;
+select public._as('authenticated', 'bob.tier@example.com', 'bbbb0000-0000-4000-8000-0000000000b1');
+select public._assert((select count(*) from public.tier_picks where profile_id = (select profile_id from _who where who = 'alice')) = 0, 'moving the start back hides the other cards');
 select public._assert(
   (select season_score from public.tier_standings((select id from _made where kind = 'maj')) where profile_id = (select profile_id from _who where who = 'alice')) = 10,
   'best 4 of the favorites is 10');
@@ -213,6 +233,34 @@ select public._assert(
 select public._assert(
   public._try($$select public.add_tier_pool_event((select id from _made where kind = 'sig'), (select id from public.season_event_sets where season = 2027 and datagolf_event_id = 11))$$) like '%already%',
   'The Players is not added a second time');
+select public._as('authenticated', 'bob.tier@example.com', 'bbbb0000-0000-4000-8000-0000000000b1');
+select public._assert(
+  public._try($$select public.rebuild_tier_field((select id from _made where kind = 'maj'), (select id from public.tier_pool_events where pool_id = (select id from _made where kind = 'maj') and datagolf_event_id = 14), 'Masters Tournament')$$) like '%commissioners%',
+  'a member cannot wipe the cards');
+select public._as('authenticated', 'alice.tier@example.com', 'bbbb0000-0000-4000-8000-0000000000a1');
+select public.update_tier_rules((select id from _made where kind = 'maj'), '{"tier_count":6,"picks_per_tier":1,"scores_that_count":4,"tiebreaker":"next_best","score_mode":"money"}'::jsonb);
+reset role;
+update public.golf_event_results
+   set earnings = case when finish_position is null then 999999 else finish_position * 1000 end
+ where event_id = (select id from public.golf_events where datagolf_event_id = 14 and calendar_year = 2027);
+set role authenticated;
+select public._as('authenticated', 'bob.tier@example.com', 'bbbb0000-0000-4000-8000-0000000000b1');
+select public._assert(
+  (select season_score from public.tier_standings((select id from _made where kind = 'maj')) where profile_id = (select profile_id from _who where who = 'bob')) = 42000,
+  'money mode keeps the four biggest checks and a missed cut is zero');
+select public._assert(
+  (select season_rank from public.tier_standings((select id from _made where kind = 'maj')) where profile_id = (select profile_id from _who where who = 'bob')) = 1,
+  'higher money ranks first');
+select public._as('authenticated', 'alice.tier@example.com', 'bbbb0000-0000-4000-8000-0000000000a1');
+select public._assert(
+  public.rebuild_tier_field(
+    (select id from _made where kind = 'maj'),
+    (select id from public.tier_pool_events where pool_id = (select id from _made where kind = 'maj') and datagolf_event_id = 14),
+    'Masters Tournament'
+  ) = 12,
+  'the commissioner can rebuild tiers by typing the event name');
+select public._assert((select count(*) from public.tier_picks where pool_id = (select id from _made where kind = 'maj')) = 0, 'the rebuild wiped every card for that event');
+select public._assert((select count(*) from public.tier_field_rebuilds where event_name = 'Masters Tournament' and picks_wiped = 12) = 1, 'the rebuild records who wiped the cards');
 reset role;
 
 -- Catalog edits do not rewrite a pool that already copied the old date.

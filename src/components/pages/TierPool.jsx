@@ -4,12 +4,14 @@ import { useEffect, useState } from "react";
 import { BORDER, BILLS_RED, BILLS_WHITE } from "../../lib/constants.js";
 import {
   formatTierDeadline,
+  formatTierScore,
   formatWinPct,
   groupTiers,
   nextPickChange,
   normalizeTierRules,
   rulesSummary,
   tierEventOpen,
+  tierEventStarted,
   tierSetLabel,
   validateTierRules,
 } from "../../lib/tierPool.js";
@@ -42,6 +44,7 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
   const [catalog, setCatalog] = useState([]);
   const [notes, setNotes] = useState({});
   const [editingId, setEditingId] = useState(me?.id || "");
+  const [rebuild, setRebuild] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -233,6 +236,14 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
             <Field label="Picks per tier" value={draft.picks_per_tier} onChange={value => setDraft({ ...draft, picks_per_tier: Number(value) })} />
             <Field label="How many count" value={draft.scores_that_count} onChange={value => setDraft({ ...draft, scores_that_count: Number(value) })} />
             <label style={{ fontSize: 11, color: "#64748b" }}>
+              Scoring
+              <select aria-label="Scoring" value={draft.score_mode} onChange={event => setDraft({ ...draft, score_mode: event.target.value })}
+                style={{ ...button, display: "block", marginTop: 4, color: BILLS_WHITE }}>
+                <option value="finish">Finish position</option>
+                <option value="money">Prize money</option>
+              </select>
+            </label>
+            <label style={{ fontSize: 11, color: "#64748b" }}>
               Tiebreaker
               <select aria-label="Tiebreaker" value={draft.tiebreaker} onChange={event => setDraft({ ...draft, tiebreaker: event.target.value })}
                 style={{ ...button, display: "block", marginTop: 4, color: BILLS_WHITE }}>
@@ -249,7 +260,7 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
 
       <div style={{ ...card, overflowX: "auto" }}>
         <div style={{ fontSize: 13, color: BILLS_WHITE, fontWeight: 600, marginBottom: 8 }}>Standings</div>
-        <p style={{ ...quiet, marginTop: 0 }}>{canManage ? "Use Card to edit to open someone's picks." : "You only see your own golfers. Standings show the score, not the card."}</p>
+        <p style={{ ...quiet, marginTop: 0 }}>{canManage ? "Use Card to edit to open someone's picks. Everyone sees every card once the first round starts." : "You only see your own golfers until the first round starts. Standings show the score, not the card."}</p>
         {standings.length === 0 ? <div style={quiet}>No scores yet.</div> : (
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
             <thead>
@@ -265,10 +276,10 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
                 <tr key={row.profile_id} style={{ color: BILLS_WHITE }}>
                   <td style={td}>{row.season_rank}</td>
                   <td style={td}>{row.name}</td>
-                  <td style={td}>{row.season_score ?? "—"}</td>
+                  <td style={td}>{formatTierScore(row.season_score, rules.score_mode)}</td>
                   {events.filter(event => event.counts !== false).map(event => {
                     const cell = (row.events || []).find(item => String(item.pool_event_id) === String(event.id));
-                    const text = !cell ? "—" : cell.settled ? cell.counting_score : `${cell.picks_in} in`;
+                    const text = !cell ? "—" : cell.settled ? formatTierScore(cell.counting_score, rules.score_mode) : `${cell.picks_in} in`;
                     return <td key={event.id} style={td}>{text}</td>;
                   })}
                 </tr>
@@ -329,6 +340,7 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
                   <button type="button" disabled={busy} onClick={() => patchEvent(eventRow, { picks_locked: !eventRow.picks_locked })} style={button}>
                     {eventRow.picks_locked ? "Unlock" : "Lock picks"}
                   </button>
+                  <button type="button" disabled={busy} onClick={() => setRebuild({ eventId: eventRow.id, step: 1, typed: "" })} style={button}>Rebuild tiers</button>
                   <button type="button" disabled={busy} onClick={() => patchEvent(eventRow, { counts: eventRow.counts === false })} style={button}>
                     {eventRow.counts === false ? "Count it" : "Skip this event"}
                   </button>
@@ -338,8 +350,30 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
                 </div>
               )}
             </div>
-            {mine.length > 0 && (
+            {mine.length > 0 && !tierEventStarted(eventRow) && (
               <div style={{ ...quiet, marginTop: 10 }}>Your card: {mine.sort((a, b) => a.tier - b.tier || a.slot - b.slot).map(row => row.player_name).join(", ")}</div>
+            )}
+            {tierEventStarted(eventRow) && (
+              <div style={{ ...quiet, marginTop: 10 }}>
+                {(members || []).map(member => {
+                  const cardPicks = picks.filter(row => row.profile_id === member.id && String(row.pool_event_id) === String(eventRow.id));
+                  if (!cardPicks.length) return null;
+                  const names = cardPicks.sort((a, b) => a.tier - b.tier || a.slot - b.slot).map(row => row.player_name).join(", ");
+                  return <div key={member.id}>{member.name}: {names}</div>;
+                })}
+              </div>
+            )}
+            {rebuild?.eventId === eventRow.id && (
+              <RebuildWarning
+                name={eventRow.name}
+                step={rebuild.step}
+                typed={rebuild.typed}
+                busy={busy}
+                onCancel={() => setRebuild(null)}
+                onContinue={() => setRebuild({ ...rebuild, step: rebuild.step + 1 })}
+                onType={typed => setRebuild({ ...rebuild, typed })}
+                onWipe={() => wipeTiers(eventRow)}
+              />
             )}
             {notes[eventRow.id] && <div style={{ ...quiet, color: "#fbbf24", marginTop: 8 }}>{notes[eventRow.id]}</div>}
             {groups.every(group => group.players.length === 0) && (
@@ -387,6 +421,24 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
       )}
     </div>
   );
+
+  async function wipeTiers(eventRow) {
+    if (rebuild?.typed.trim() !== eventRow.name) {
+      setError(`Type ${eventRow.name} to wipe every card.`);
+      return;
+    }
+    setBusy(true);
+    const wiped = await supabase.rpc("rebuild_tier_field", {
+      p_pool: pool.id,
+      p_event: eventRow.id,
+      p_confirm: rebuild.typed.trim(),
+    });
+    setBusy(false);
+    if (wiped.error) { setError(wiped.error.message); return; }
+    setRebuild(null);
+    setError("");
+    await reload();
+  }
 
   async function onBuild(eventRow) {
     setBusy(true);
@@ -438,6 +490,30 @@ function SeasonList({ season, setKey, rows, busy, onChange, onSave, onAdd, onRem
         <button type="submit" disabled={busy} style={{ ...button, background: BILLS_RED, color: BILLS_WHITE, border: "none" }}>Add to the list</button>
       </form>
     </section>
+  );
+}
+
+function RebuildWarning({ name, step, typed, busy, onCancel, onContinue, onType, onWipe }) {
+  const warning = `This wipes every pick for ${name}. Those cards cannot be brought back.`;
+  return (
+    <div role="alert" style={{ marginTop: 12, padding: 12, border: "1px solid rgba(198,12,48,0.45)", borderRadius: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ color: "#fecaca", fontSize: 13, fontWeight: 700 }}>Step {step} of 3. {warning}</div>
+      {step < 3 && (
+        <div style={{ display: "flex", gap: 8 }}>
+          <button type="button" onClick={onContinue} style={{ ...button, background: BILLS_RED, color: BILLS_WHITE, border: "none" }}>
+            {step === 1 ? "I understand, continue" : "I still want to wipe the cards"}
+          </button>
+          <button type="button" onClick={onCancel} style={button}>Cancel</button>
+        </div>
+      )}
+      {step === 3 && (
+        <form onSubmit={event => { event.preventDefault(); onWipe(); }} style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          <input aria-label={`Type ${name} to confirm`} value={typed} onChange={event => onType(event.target.value)} placeholder={name} style={{ ...button, color: BILLS_WHITE, minWidth: 220 }} />
+          <button type="submit" disabled={busy || typed.trim() !== name} style={{ ...button, background: BILLS_RED, color: BILLS_WHITE, border: "none" }}>Wipe cards and rebuild tiers</button>
+          <button type="button" onClick={onCancel} style={button}>Cancel</button>
+        </form>
+      )}
+    </div>
   );
 }
 

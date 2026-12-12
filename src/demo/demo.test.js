@@ -410,8 +410,18 @@ describe("tier pool demo", () => {
       const casey = profiles.find(person => person.email === DEMO_MEMBER_EMAIL);
       const avery = profiles.find(person => person.name === "Avery Brooks");
       const own = await client.from("tier_picks").select("*").eq("pool_id", TIER_POOL_ID);
-      expect(own.data.every(row => row.profile_id === casey.id)).toBe(true);
-      expect(own.data.some(row => row.profile_id === avery.id)).toBe(false);
+      expect(own.data.some(row => row.profile_id === avery.id && row.pool_event_id === 1)).toBe(true);
+      const hidden = await client.from("tier_picks").insert({
+        pool_id: TIER_POOL_ID,
+        profile_id: avery.id,
+        pool_event_id: 2,
+        tier: 1,
+        slot: 1,
+        player_name: "Ace Fairway",
+        dg_id: 91001,
+      });
+      expect(hidden.error?.message).toMatch(/own picks/);
+      expect(own.data.some(row => row.profile_id === casey.id)).toBe(true);
 
       const standings = await client.rpc("tier_standings", { p_pool: TIER_POOL_ID });
       const caseyRow = standings.data.find(row => row.profile_id === casey.id);

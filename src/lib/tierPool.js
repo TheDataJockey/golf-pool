@@ -1,6 +1,7 @@
 // Tier pools: majors, or signature (elevated) events.
 // One card per event, split into tiers by DataGolf win odds.
-// The best N finishes count. Lower is better. No entry fees.
+// The best N scores count. Finish mode is lower-better. Money mode is
+// prize money, higher-better, and a missed cut is $0. No entry fees.
 
 export const TIER_DEFAULTS = {
   event_set: "majors",
@@ -8,6 +9,7 @@ export const TIER_DEFAULTS = {
   picks_per_tier: 1,
   scores_that_count: 4,
   tiebreaker: "next_best",
+  score_mode: "finish",
 };
 
 export function tierSetLabel(setKey) {
@@ -22,6 +24,7 @@ export function normalizeTierRules(raw) {
     picks_per_tier: numberOr(source.picks_per_tier, TIER_DEFAULTS.picks_per_tier),
     scores_that_count: numberOr(source.scores_that_count, TIER_DEFAULTS.scores_that_count),
     tiebreaker: source.tiebreaker === "total" ? "total" : "next_best",
+    score_mode: source.score_mode === "money" ? "money" : "finish",
   };
 }
 
@@ -42,10 +45,16 @@ export function rulesSummary(raw) {
   const rules = normalizeTierRules(raw);
   const total = rules.tier_count * rules.picks_per_tier;
   const each = rules.picks_per_tier === 1 ? "1 pick from each tier" : `${rules.picks_per_tier} picks from each tier`;
+  const money = rules.score_mode === "money";
+  const scoring = money
+    ? "Higher prize money wins. A missed cut scores $0."
+    : "Lower finishes win. A missed cut scores one place worse than the field.";
   const tie = rules.tiebreaker === "total"
     ? "Ties break on the total of every pick."
-    : "Ties break on the next-best finish.";
-  return `${tierSetLabel(rules.event_set)}. ${rules.tier_count} tiers, ${each}, best ${rules.scores_that_count} of ${total} count. Lower finishes win. ${tie}`;
+    : money
+      ? "Ties break on the next-best earnings."
+      : "Ties break on the next-best finish.";
+  return `${tierSetLabel(rules.event_set)}. ${rules.tier_count} tiers, ${each}, best ${rules.scores_that_count} of ${total} count. ${scoring} ${tie}`;
 }
 
 // Midnight at the start of the tournament day in New York.
@@ -87,10 +96,27 @@ export function formatTierDeadline(iso) {
   }).format(date);
 }
 
+// Cards open to the whole pool at the start of the first-round day, New York time.
+export function tierEventStarted(event, now = new Date()) {
+  const start = defaultTierDeadline(event?.start_date);
+  if (!start) return false;
+  return now.getTime() >= new Date(start).getTime();
+}
+
 export function tierEventOpen(event, now = new Date()) {
   if (!event || event.counts === false || event.picks_locked) return false;
   if (!event.pick_deadline) return true;
   return new Date(event.pick_deadline).getTime() > now.getTime();
+}
+
+export function formatTierScore(value, scoreMode) {
+  if (value == null || value === "") return "—";
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "—";
+  if (scoreMode === "money") {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
+  }
+  return String(n);
 }
 
 export function formatWinPct(value) {
@@ -140,8 +166,9 @@ export function groupTiers(rows, tierCount) {
   return groups;
 }
 
-export function cardScore(scores, count) {
-  const ordered = (scores || []).map(Number).filter(n => Number.isFinite(n)).sort((a, b) => a - b);
+export function cardScore(scores, count, higher = false) {
+  const ordered = (scores || []).map(Number).filter(n => Number.isFinite(n))
+    .sort((a, b) => (higher ? b - a : a - b));
   const take = Math.max(0, Math.min(count, ordered.length));
   const counting = ordered.slice(0, take).reduce((sum, n) => sum + n, 0);
   return {
@@ -164,22 +191,32 @@ function resultForPick(pick, results) {
   return (results || []).find(row => row.dg_id != null && Number(row.dg_id) === Number(pick.dg_id)) || null;
 }
 
-// Missed cut, withdrawal, or a missing finish scores one worse than the field.
+function pickScore(result, rules, fieldSize) {
+  if (rules.score_mode === "money") {
+    if (!result || result.made_cut === false) return 0;
+    const earned = Number(result.earnings);
+    return Number.isFinite(earned) ? earned : 0;
+  }
+  if (result && result.finish_position != null && result.finish_position !== "") {
+    return Number(result.finish_position);
+  }
+  return fieldSize + 1;
+}
+
+// Finish mode: a miss is one worse than the field. Money mode: a miss is $0.
 export function scoreSettledCard(picks, results, rules) {
   const normalized = normalizeTierRules(rules);
   const fieldSize = (results || []).length;
-  const penalty = fieldSize + 1;
   const slots = normalized.tier_count * normalized.picks_per_tier;
-  const scores = (picks || []).map(pick => {
-    const result = resultForPick(pick, results);
-    if (result && result.finish_position != null && result.finish_position !== "") {
-      return Number(result.finish_position);
-    }
-    return penalty;
-  });
+  const scores = (picks || []).map(pick => pickScore(resultForPick(pick, results), normalized, fieldSize));
   const missing = Math.max(slots - scores.length, 0);
-  for (let i = 0; i < missing; i += 1) scores.push(penalty);
-  return { ...cardScore(scores, normalized.scores_that_count), picksIn: (picks || []).length, fieldSize };
+  const filler = normalized.score_mode === "money" ? 0 : fieldSize + 1;
+  for (let i = 0; i < missing; i += 1) scores.push(filler);
+  return {
+    ...cardScore(scores, normalized.scores_that_count, normalized.score_mode === "money"),
+    picksIn: (picks || []).length,
+    fieldSize,
+  };
 }
 
 export function buildTierStandings({ members, events, picks, results, rules }) {
@@ -223,19 +260,24 @@ export function buildTierStandings({ members, events, picks, results, rules }) {
         events: eventRows,
       };
     });
-  return rankTierRows(rows);
+  return rankTierRows(rows, normalized.score_mode);
 }
 
-export function rankTierRows(rows) {
+function compareBetter(a, b, higher) {
+  if (a == null && b == null) return 0;
+  if (a == null) return 1;
+  if (b == null) return -1;
+  if (a === b) return 0;
+  return higher ? b - a : a - b;
+}
+
+export function rankTierRows(rows, scoreMode = "finish") {
+  const higher = scoreMode === "money";
   const sorted = [...(rows || [])].sort((a, b) => {
-    if (a.season_score == null && b.season_score == null) return String(a.name).localeCompare(String(b.name));
-    if (a.season_score == null) return 1;
-    if (b.season_score == null) return -1;
-    if (a.season_score !== b.season_score) return a.season_score - b.season_score;
-    if (a.season_tiebreak == null && b.season_tiebreak == null) return String(a.name).localeCompare(String(b.name));
-    if (a.season_tiebreak == null) return 1;
-    if (b.season_tiebreak == null) return -1;
-    if (a.season_tiebreak !== b.season_tiebreak) return a.season_tiebreak - b.season_tiebreak;
+    const byScore = compareBetter(a.season_score, b.season_score, higher);
+    if (byScore !== 0) return byScore;
+    const byTie = compareBetter(a.season_tiebreak, b.season_tiebreak, higher);
+    if (byTie !== 0) return byTie;
     return String(a.name).localeCompare(String(b.name));
   });
   let rank = 0;

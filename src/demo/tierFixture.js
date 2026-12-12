@@ -135,7 +135,7 @@ export function tierDemoData() {
       invite_code: "sundaymajorsdemo",
       invite_enabled: true,
       invite_expires_at: null,
-      settings: { event_set: "majors", tier_count: 6, picks_per_tier: 1, scores_that_count: 4, tiebreaker: "next_best" },
+      settings: { event_set: "majors", tier_count: 6, picks_per_tier: 1, scores_that_count: 4, tiebreaker: "next_best", score_mode: "finish" },
       created_at: "2026-01-05T15:00:00.000Z",
       archived_at: null,
     }],

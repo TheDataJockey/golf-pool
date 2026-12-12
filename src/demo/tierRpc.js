@@ -73,6 +73,30 @@ export function demoTierStandings(store, poolId) {
   };
 }
 
+export function demoRebuildTierField(store, poolId, eventId, confirmName, profileId) {
+  const event = (store.tier_pool_events || []).find(row => same(row.id, eventId) && same(row.pool_id, poolId));
+  if (!event) return { data: null, error: { message: "that event is not in this pool" } };
+  if (String(confirmName || "").trim() !== event.name) {
+    return { data: null, error: { message: "type the event name to wipe every card" } };
+  }
+  const predictions = (store.golf_predictions || []).filter(row => same(row.event_id, event.golf_event_id) && row.win_pct != null && row.player_name);
+  if (!predictions.length) return { data: null, error: { message: "no datagolf win odds for this event yet" } };
+  const doomed = (store.tier_picks || []).filter(row => same(row.pool_id, poolId) && same(row.pool_event_id, eventId));
+  store.tier_picks = (store.tier_picks || []).filter(row => !(same(row.pool_id, poolId) && same(row.pool_event_id, eventId)));
+  const built = demoBuildTierField(store, poolId, eventId);
+  if (built.error) return built;
+  if (!store.tier_field_rebuilds) store.tier_field_rebuilds = [];
+  store.tier_field_rebuilds.push({
+    pool_id: poolId,
+    pool_event_id: eventId,
+    event_name: event.name,
+    rebuilt_by: profileId,
+    rebuilt_at: new Date().toISOString(),
+    picks_wiped: doomed.length,
+  });
+  return built;
+}
+
 export function demoUpdateTierRules(store, poolId, rules) {
   const pool = (store.pools || []).find(row => same(row.id, poolId));
   if (!pool || pool.pool_type !== "tier") return { data: null, error: { message: "not a tier pool" } };

@@ -30,8 +30,8 @@ import poolStandingRows from "./fixtures/pool_season_standings.json";
 import poolSeasonPickRows from "./fixtures/pool_season_picks.json";
 import { DEMO_ADMIN_EMAIL, DEMO_COMMISSIONER_EMAIL, DEMO_MEMBER_EMAIL, DEMO_NEW_EMAIL, DEMO_NEW_NAME } from "./identity.js";
 import { tierDemoData } from "./tierFixture.js";
-import { copyCatalogEvents, demoAddTierEvent, demoBuildTierField, demoTierStandings, demoUpdateTierRules } from "./tierRpc.js";
-import { tierEventOpen } from "../lib/tierPool.js";
+import { copyCatalogEvents, demoAddTierEvent, demoBuildTierField, demoRebuildTierField, demoTierStandings, demoUpdateTierRules } from "./tierRpc.js";
+import { tierEventOpen, tierEventStarted } from "../lib/tierPool.js";
 
 // Same columns the database views blank out for everyone except the
 // signed-in person and the admin.
@@ -394,7 +394,11 @@ class Query {
       if (!this.viewerEmail()) rows = [];
       else if (!this.isPlatformAdmin()) {
         const me = this.ownProfileId();
-        rows = rows.filter(row => same(row.profile_id, me) || this.isCommissionerOf(row.pool_id));
+        rows = rows.filter(row => {
+          if (same(row.profile_id, me) || this.isCommissionerOf(row.pool_id)) return true;
+          const event = (this.store.tier_pool_events || []).find(item => same(item.id, row.pool_event_id));
+          return this.canSeePool(row.pool_id) && tierEventStarted(event);
+        });
       }
     }
     if (this.table === "season_event_sets" && !this.viewerEmail()) rows = [];
@@ -820,7 +824,7 @@ export function createDemoClient() {
           owner_id: me.id,
           invite_code: id.replace(/-/g, "").slice(0, 16),
           invite_enabled: true,
-          settings: tier ? { event_set: requested, tier_count: 6, picks_per_tier: 1, scores_that_count: 4, tiebreaker: "next_best" } : {},
+          settings: tier ? { event_set: requested, tier_count: 6, picks_per_tier: 1, scores_that_count: 4, tiebreaker: "next_best", score_mode: "finish" } : {},
         });
         store.pool_memberships.push({
           pool_id: id,
@@ -838,6 +842,10 @@ export function createDemoClient() {
       const inPool = (poolId) => !!me?.is_platform_admin || store.pool_memberships.some(row =>
         row.pool_id === poolId && row.profile_id === me?.id && ["active", "inactive"].includes(row.status)
       );
+      if (fn === "rebuild_tier_field") {
+        if (!managesPool(args.p_pool)) return { data: null, error: { message: "commissioners only" } };
+        return demoRebuildTierField(store, args.p_pool, args.p_event, args.p_confirm, me.id);
+      }
       if (fn === "build_tier_field") {
         if (!me) return { data: null, error: { message: "sign in first" } };
         if (!inPool(args.p_pool)) return { data: null, error: { message: "not in this pool" } };

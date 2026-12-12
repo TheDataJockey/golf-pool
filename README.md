@@ -284,8 +284,10 @@ not in the app. A platform admin can edit that list. A new pool copies the
 default rows for its season. Changing the list later does not rewrite a pool
 that already exists. The 2027 signature list is seeded with DataGolf event ids
 (all nine included by default, including Cadillac Championship 556, Truist
-Championship 480, and THE PLAYERS Championship 11). Players has no dates in the
-seed. The four majors are seeded for 2027 too, with dates left blank.
+Championship 480, and THE PLAYERS Championship 11 on March 11–14). The four
+majors are seeded for 2027 with their Thursday–Sunday dates. A commissioner
+chooses finish position or prize money for the pool. Cards stay private until
+the first round starts, then every member can see them.
 
 Picks lock at the deadline (midnight America/New_York on the start date, unless
 the commissioner sets an earlier one). After that, only a commissioner or the

@@ -10,6 +10,7 @@ begin
   end if;
 end $$;
 
+drop table if exists public.tier_field_rebuilds;
 drop table if exists public.tier_picks;
 drop table if exists public.tier_field_tiers;
 drop table if exists public.tier_pool_events;
@@ -18,12 +19,15 @@ drop table if exists public.season_event_sets;
 drop function if exists public.tier_standings(uuid);
 drop function if exists public.add_tier_pool_event(uuid, bigint);
 drop function if exists public.update_tier_rules(uuid, jsonb);
+drop function if exists public.rebuild_tier_field(uuid, bigint, text);
 drop function if exists public.build_tier_field(uuid, bigint);
 drop function if exists public.create_pool(text, integer, text);
 drop function if exists private.audit_tier_pick();
 drop function if exists private.guard_tier_picks();
 drop function if exists private.guard_tier_pool_events();
+drop function if exists private.tier_card_score(numeric[], integer, boolean);
 drop function if exists private.tier_card_score(integer[], integer);
+drop function if exists private.tier_event_has_started(bigint);
 drop function if exists private.tier_event_is_open(uuid, bigint);
 
 alter table public.pools drop constraint if exists pools_pool_type_check;
