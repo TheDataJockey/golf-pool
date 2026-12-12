@@ -1,4 +1,4 @@
--- Checks for 20261212120000_pick_reminders.sql. Throwaway database only.
+-- Checks for 20261212130000_pick_reminders.sql. Throwaway database only.
 
 create or replace function public._assert(cond boolean, message text) returns void
 language plpgsql as $$ begin if not coalesce(cond, false) then raise exception 'FAILED: %', message; end if; end; $$;

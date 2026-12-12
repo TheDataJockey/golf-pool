@@ -34,7 +34,7 @@ The profile control stays hidden until this migration is applied, because `my_pr
 
 Do this by hand. Do not point it at a scratch database. Confirm `20261209001406_open_pool_creation.sql` is already on the project, because this migration adds a column to `private.pool_limits`.
 
-1. Apply `supabase/migrations/20261212120000_pick_reminders.sql`. That does not schedule a job and does not send mail.
+1. Apply `supabase/migrations/20261212130000_pick_reminders.sql`. That does not schedule a job and does not send mail.
 2. Deploy `send-pick-reminders` (`verify_jwt` on) and `unsubscribe-pick-reminders` (`verify_jwt` off). Do not deploy the other functions from this repo as part of this.
 3. Deploy the web app so Admin Members, My Profile, and `/reminders/off` are live.
 4. Confirm both switches are still off:
