@@ -1,10 +1,28 @@
 // Shared DataGolf request helper. Edge functions pass in fetch, sleep, and
 // the Supabase client. The API key is added to the query string here and
 // stripped from every error string.
+//
+// DataGolf suspends the key for 5 minutes after 45 requests in one minute,
+// across every endpoint. datagolf_reserve (called from takeSlot) stops at 40
+// and spaces calls 1.6s apart, so a burst of tabs cannot spend the real cap.
 
 import { contentHash, countRows, maxSourceUpdated, redactSecrets } from "./golfHistory.js";
 
-const BASE = "https://feeds.datagolf.com";
+// DataGolf is the only source. Tests swap the origin; production does not.
+export const DATAGOLF_ORIGIN = "https://feeds.datagolf.com";
+
+function resolveOrigin(baseUrl) {
+  let url;
+  try {
+    url = new URL(baseUrl || DATAGOLF_ORIGIN);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || url.pathname !== "/") {
+    return null;
+  }
+  return url.origin;
+}
 
 function sleep(ms, sleepImpl) {
   return sleepImpl(ms);
@@ -26,13 +44,15 @@ async function takeSlot(supabase, endpoint, sleepImpl) {
   }
 }
 
-export async function runDatagolfGet({ supabase, path, params = {}, key, fetchImpl, sleepImpl, eventId = null, year = null }) {
+export async function runDatagolfGet({ supabase, path, params = {}, key, fetchImpl, sleepImpl, eventId = null, year = null, baseUrl = DATAGOLF_ORIGIN }) {
   if (!key) return { ok: false, status: 0, body: null, error: "DATAGOLF_API_KEY is not set", changed: false, rowCount: 0 };
+  const origin = resolveOrigin(baseUrl);
+  if (!origin) return { ok: false, status: 0, body: null, error: "bad datagolf origin", changed: false, rowCount: 0 };
   if (!path || !path.startsWith("/") || path.startsWith("//") || path.includes("://")) {
     return { ok: false, status: 0, body: null, error: "bad datagolf path", changed: false, rowCount: 0 };
   }
 
-  const url = new URL(BASE + path);
+  const url = new URL(origin + path);
   for (const [name, value] of Object.entries(params)) {
     if (value == null || value === "" || name.toLowerCase() === "key") continue;
     url.searchParams.set(name, String(value));
@@ -97,6 +117,26 @@ export async function runDatagolfGet({ supabase, path, params = {}, key, fetchIm
     return last;
   }
   return last;
+}
+
+// One access object per edge function. Swap fetch, sleep, or the origin in tests.
+// The key is added here and stripped from every error string. Callers never build the URL.
+export function createDatagolfAccess({ supabase, key, fetchImpl, sleepImpl, baseUrl = DATAGOLF_ORIGIN }) {
+  return {
+    get(path, params = {}, meta = {}) {
+      return runDatagolfGet({
+        supabase,
+        path,
+        params,
+        key,
+        fetchImpl,
+        sleepImpl,
+        baseUrl,
+        eventId: meta.eventId ?? null,
+        year: meta.year ?? null,
+      });
+    },
+  };
 }
 
 async function recordPoll(supabase, row) {

@@ -32,6 +32,9 @@ entrypoint = "./functions/get-field/index.ts"
 # For example, if you want to serve static HTML pages in your function:
 # static_files = [ "./functions/get-field/*.html" ]
 
+# Gateway requires a JWT. The function also rejects the public anon key
+# before it claims a refresh or calls DataGolf. Cron sends Vault
+# edge_cron_key (an sb_secret_ key). See docs/datagolf-ship.md.
 [functions.get-live-positions]
 enabled = true
 verify_jwt = true
