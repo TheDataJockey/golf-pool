@@ -5,6 +5,7 @@
 // job is to decide which screen to show, based on the exact path:
 //
 //   /pick or /pick/          -> PickSubmission (the emailed link)
+//   /reminders/off           -> turn off pick reminders, no login
 //   /join/<code>             -> App, and the code is kept so it
 //                                survives the sign-in screen
 //   anything else            -> App
@@ -21,6 +22,7 @@ import { installDemoRuntime } from './demo/runtime.js'
 import { resolveRoute, storeJoinCode } from './lib/route.js'
 import App from './App.jsx'
 import PickSubmission from './PickSubmission.jsx'
+import RemindersOff from './components/RemindersOff.jsx'
 
 // Demo builds freeze the clock and refuse live-service requests
 // before any screen renders. A normal build skips this entirely.
@@ -38,6 +40,6 @@ if (route.kind === "join") storeJoinCode(route.code, { auto: route.fromSignup })
 // no effect on the production build users actually see.
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    {route.kind === "pick" ? <PickSubmission /> : <App />}
+    {route.kind === "pick" ? <PickSubmission /> : route.kind === "reminders" ? <RemindersOff /> : <App />}
   </StrictMode>
 )
