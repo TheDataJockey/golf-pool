@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { savePredictions, saveResults, saveRounds, saveSkills, saveWeather } from "./saveGolf.js";
+import { clearCourseMiss, recordCourseMiss, savePredictions, saveResults, saveRounds, saveSkills, saveWeather } from "./saveGolf.js";
 
 function captureClient() {
   const calls = [];
@@ -10,6 +10,20 @@ function captureClient() {
         upsert(rows, options) {
           calls.push({ table, rows, options });
           return { error: null };
+        },
+        delete() {
+          const filters = [];
+          const builder = {
+            eq(column, value) {
+              filters.push({ column, value });
+              return builder;
+            },
+            then(onFulfilled, onRejected) {
+              calls.push({ table, op: "delete", filters });
+              return Promise.resolve({ error: null }).then(onFulfilled, onRejected);
+            },
+          };
+          return builder;
         },
       };
     },
@@ -81,5 +95,50 @@ describe("save paths drop duplicate players before upsert", () => {
     ]);
     expect(supabase.calls[0].rows).toHaveLength(2);
     expect(supabase.calls[0].rows.find(row => row.wave === "morning").wind_mph).toBe(12);
+  });
+});
+
+describe("unmatched courses", () => {
+  it("keeps one miss per event and clears it after a match", async () => {
+    const supabase = captureClient();
+    await recordCourseMiss(supabase, {
+      tour: "pga",
+      eventId: 26,
+      calendarYear: 1988,
+      course: "The Country Club",
+      reason: "no coordinates for 1988; The Country Club does not match Oakmont Country Club",
+      candidates: "Oakmont Country Club",
+    });
+    expect(supabase.calls[0].table).toBe("golf_course_match_misses");
+    expect(supabase.calls[0].options).toEqual({ onConflict: "tour,datagolf_event_id,calendar_year" });
+    expect(supabase.calls[0].rows).toMatchObject({
+      tour: "pga",
+      datagolf_event_id: 26,
+      calendar_year: 1988,
+      course: "The Country Club",
+      candidates: "Oakmont Country Club",
+    });
+
+    await clearCourseMiss(supabase, { tour: "pga", eventId: 26, calendarYear: 1988 });
+    expect(supabase.calls[1].op).toBe("delete");
+    expect(supabase.calls[1].filters).toEqual([
+      { column: "tour", value: "pga" },
+      { column: "datagolf_event_id", value: 26 },
+      { column: "calendar_year", value: 1988 },
+    ]);
+  });
+
+  it("surfaces a miss write error", async () => {
+    const supabase = {
+      from() {
+        return { upsert: () => ({ error: { message: "permission denied for table golf_course_match_misses" } }) };
+      },
+    };
+    await expect(recordCourseMiss(supabase, {
+      eventId: 14,
+      calendarYear: 1990,
+      course: "Augusta National GC",
+      reason: "no coordinates for 1990",
+    })).rejects.toThrow("permission denied for table golf_course_match_misses");
   });
 });
