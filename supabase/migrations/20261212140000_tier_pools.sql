@@ -8,12 +8,10 @@
 -- at a time, edited by the platform admin. It is not hard-coded in the
 -- app. Creating a pool copies that season's default rows onto the pool.
 -- Later edits to the season list do not rewrite pools that already exist.
--- The commissioner can add an optional row (THE PLAYERS on the 2027
--- signature list) with one call.
 --
 -- 2027 signature events, matched to DataGolf event ids on 2026-12-12
 -- from datagolf.com tournament pages. The same ids are already on the
--- 2026 schedule in this app. None of the eight were left unmatched.
+-- 2026 schedule in this app. All nine are included by default.
 --   5   AT&T Pebble Beach Pro-Am
 --   7   The Genesis Invitational
 --   556 Cadillac Championship
@@ -22,8 +20,7 @@
 --   480 Truist Championship
 --   23  Memorial Tournament
 --   34  Travelers Championship
--- Optional, not on the card until the commissioner adds it:
---   11  THE PLAYERS Championship
+--   11  THE PLAYERS Championship (a standard signature event; dates left blank)
 -- 2027 majors are seeded too (14, 33, 26, 100). Their dates are blank
 -- so an admin can set them. Dates are not invented here.
 --
@@ -158,7 +155,7 @@ values
   (2027, 'signature', 480, 'Truist Championship', date '2027-05-13', date '2027-05-16', 6, true),
   (2027, 'signature', 23, 'Memorial Tournament', date '2027-06-03', date '2027-06-06', 7, true),
   (2027, 'signature', 34, 'Travelers Championship', date '2027-06-24', date '2027-06-27', 8, true),
-  (2027, 'signature', 11, 'THE PLAYERS Championship', null, null, 9, false);
+  (2027, 'signature', 11, 'THE PLAYERS Championship', null, null, 9, true);
 
 -- Helpers ---------------------------------------------------------------------
 

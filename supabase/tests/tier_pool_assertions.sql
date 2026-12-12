@@ -21,11 +21,11 @@ end; $$;
 
 select public._assert((select count(*) from public.picks where pool_id = '00000000-0000-4000-8000-000000000001') = 175, 'pool 1 picks unchanged');
 select public._assert((select pool_type from public.pools where id = '00000000-0000-4000-8000-000000000001') = 'season', 'pool 1 stays a season pool');
-select public._assert((select count(*) from public.season_event_sets where season = 2027 and set_key = 'signature' and included_by_default) = 8, 'eight default signature events');
+select public._assert((select count(*) from public.season_event_sets where season = 2027 and set_key = 'signature' and included_by_default) = 9, 'nine default signature events');
 select public._assert((select count(*) from public.season_event_sets where season = 2027 and set_key = 'majors' and included_by_default) = 4, 'four majors');
 select public._assert(
   (select array_agg(datagolf_event_id order by datagolf_event_id) from public.season_event_sets where season = 2027 and set_key = 'signature' and included_by_default)
-  = array[5, 7, 9, 12, 23, 34, 480, 556],
+  = array[5, 7, 9, 11, 12, 23, 34, 480, 556],
   'signature ids match DataGolf');
 select public._assert(
   (select array_agg(datagolf_event_id order by datagolf_event_id) from public.season_event_sets where season = 2027 and set_key = 'majors')
@@ -33,7 +33,7 @@ select public._assert(
   'major ids');
 select public._assert((select start_date from public.season_event_sets where season = 2027 and datagolf_event_id = 556) = date '2027-03-04', 'Cadillac start');
 select public._assert((select end_date from public.season_event_sets where season = 2027 and datagolf_event_id = 480) = date '2027-05-16', 'Truist end');
-select public._assert((select included_by_default from public.season_event_sets where season = 2027 and datagolf_event_id = 11) = false, 'Players is optional');
+select public._assert((select included_by_default from public.season_event_sets where season = 2027 and datagolf_event_id = 11) = true, 'Players is a standard signature event');
 select public._assert((select count(*) from public.season_event_sets where season <> 2027) = 0, 'other seasons are not preloaded');
 
 insert into auth.users (id, email, email_confirmed_at) values
@@ -66,7 +66,7 @@ insert into _made values ('sea', public.create_pool('Tuesday Night', 2026));
 select public._assert((select pool_type from public.pools where id = (select id from _made where kind = 'sig')) = 'tier', 'signature pool is a tier pool');
 select public._assert((select settings ->> 'event_set' from public.pools where id = (select id from _made where kind = 'sig')) = 'signature', 'event set is signature');
 select public._assert((select settings ->> 'scores_that_count' from public.pools where id = (select id from _made where kind = 'maj')) = '4', 'best 4 is the default');
-select public._assert((select count(*) from public.tier_pool_events where pool_id = (select id from _made where kind = 'sig')) = 8, 'signature pool copies eight events');
+select public._assert((select count(*) from public.tier_pool_events where pool_id = (select id from _made where kind = 'sig')) = 9, 'signature pool copies nine events');
 select public._assert((select count(*) from public.tier_pool_events where pool_id = (select id from _made where kind = 'maj')) = 4, 'majors pool copies four events');
 select public._assert((select count(*) from public.tier_pool_events where pool_id = (select id from _made where kind = 'sea')) = 0, 'a season pool has no tier events');
 select public._assert((select pool_type from public.pools where id = (select id from _made where kind = 'sea')) = 'season', 'plain create stays a season pool');
@@ -208,12 +208,11 @@ select public._assert(
 select public._assert((select count(*) from public.tier_picks where profile_id = (select profile_id from _who where who = 'bob')) = 6, 'the commissioner can still read the card');
 
 select public._assert(
-  public.add_tier_pool_event(
-    (select id from _made where kind = 'sig'),
-    (select id from public.season_event_sets where season = 2027 and datagolf_event_id = 11)
-  ) is not null,
-  'the commissioner can add The Players');
-select public._assert((select count(*) from public.tier_pool_events where pool_id = (select id from _made where kind = 'sig')) = 9, 'Players is now on the signature pool');
+  (select count(*) from public.tier_pool_events where pool_id = (select id from _made where kind = 'sig') and datagolf_event_id = 11) = 1,
+  'The Players is on a new signature pool');
+select public._assert(
+  public._try($$select public.add_tier_pool_event((select id from _made where kind = 'sig'), (select id from public.season_event_sets where season = 2027 and datagolf_event_id = 11))$$) like '%already%',
+  'The Players is not added a second time');
 reset role;
 
 -- Catalog edits do not rewrite a pool that already copied the old date.

@@ -1,8 +1,8 @@
 // Public 2027 event list for the demo catalog only.
 // The database seed in supabase/migrations is what the live app reads.
 // DataGolf ids were confirmed on datagolf.com tournament pages and match
-// the 2026 schedule already stored in this app. None of the eight
-// signature events were left unmatched.
+// the 2026 schedule already stored in this app. All nine signature
+// events are included by default. None were left unmatched.
 
 export const SIGNATURE_2027 = [
   { name: "AT&T Pebble Beach Pro-Am", datagolf_event_id: 5, start_date: "2027-02-04", end_date: "2027-02-07" },
@@ -13,6 +13,7 @@ export const SIGNATURE_2027 = [
   { name: "Truist Championship", datagolf_event_id: 480, start_date: "2027-05-13", end_date: "2027-05-16" },
   { name: "Memorial Tournament", datagolf_event_id: 23, start_date: "2027-06-03", end_date: "2027-06-06" },
   { name: "Travelers Championship", datagolf_event_id: 34, start_date: "2027-06-24", end_date: "2027-06-27" },
+  { name: "THE PLAYERS Championship", datagolf_event_id: 11, start_date: null, end_date: null },
 ];
 
 export const MAJORS_2027 = [
@@ -21,8 +22,3 @@ export const MAJORS_2027 = [
   { name: "U.S. Open", datagolf_event_id: 26 },
   { name: "The Open", datagolf_event_id: 100 },
 ];
-
-export const PLAYERS_2027 = {
-  name: "THE PLAYERS Championship",
-  datagolf_event_id: 11,
-};

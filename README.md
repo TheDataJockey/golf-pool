@@ -283,9 +283,9 @@ Which tournaments belong to each set is stored per season in `season_event_sets`
 not in the app. A platform admin can edit that list. A new pool copies the
 default rows for its season. Changing the list later does not rewrite a pool
 that already exists. The 2027 signature list is seeded with DataGolf event ids
-(all eight matched, including Cadillac Championship 556 and Truist Championship
-480). The Players (id 11) is on that list as optional: the commissioner adds it
-with one button. The four majors are seeded for 2027 too, with dates left blank.
+(all nine included by default, including Cadillac Championship 556, Truist
+Championship 480, and THE PLAYERS Championship 11). Players has no dates in the
+seed. The four majors are seeded for 2027 too, with dates left blank.
 
 Picks lock at the deadline (midnight America/New_York on the start date, unless
 the commissioner sets an earlier one). After that, only a commissioner or the

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { MAJORS_2027, PLAYERS_2027, SIGNATURE_2027 } from "../demo/signature2027.js";
+import { MAJORS_2027, SIGNATURE_2027 } from "../demo/signature2027.js";
 import {
   assignTiers,
   buildTierStandings,
@@ -155,19 +155,19 @@ describe("2027 event list", () => {
     "utf8",
   );
 
-  it("keeps the migration seed lined up with the eight signature events", () => {
-    expect(SIGNATURE_2027).toHaveLength(8);
+  it("keeps the migration seed lined up with the nine signature events", () => {
+    expect(SIGNATURE_2027).toHaveLength(9);
+    expect(SIGNATURE_2027.some(event => event.datagolf_event_id === 11 && event.name === "THE PLAYERS Championship")).toBe(true);
     for (const event of SIGNATURE_2027) {
       expect(sql).toContain(event.name);
       expect(sql).toContain(String(event.datagolf_event_id));
-      expect(sql).toContain(event.start_date);
-      expect(sql).toContain(event.end_date);
+      if (event.start_date) expect(sql).toContain(event.start_date);
+      if (event.end_date) expect(sql).toContain(event.end_date);
     }
+    expect(sql).toContain("(2027, 'signature', 11, 'THE PLAYERS Championship', null, null, 9, true)");
     for (const event of MAJORS_2027) {
       expect(sql).toContain(event.name);
       expect(sql).toContain(String(event.datagolf_event_id));
     }
-    expect(sql).toContain(PLAYERS_2027.name);
-    expect(sql).toContain("included_by_default");
   });
 });

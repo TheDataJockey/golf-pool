@@ -2,10 +2,9 @@
 // members (emoji avatars). Golfers are made up. The 2027 names are the
 // public event list, with no personal photos.
 import { assignTiers, defaultTierDeadline } from "../lib/tierPool.js";
-import { MAJORS_2027, PLAYERS_2027, SIGNATURE_2027 } from "./signature2027.js";
+import { MAJORS_2027, SIGNATURE_2027 } from "./signature2027.js";
 
 export const TIER_POOL_ID = "c0ffee00-0000-4000-8000-0000000000a1";
-export const PLAYERS_CATALOG_ID = 109;
 const JORDAN = "1ea53b6c-69a2-4d23-95c7-2f2486fa32af";
 const CASEY = "8540f520-354b-427f-a596-e6e57fc6e9c3";
 const AVERY = "4c8d86b8-7d92-4402-bae3-515b8a784eb6";
@@ -112,7 +111,6 @@ export function tierDemoData() {
       sort_order: index + 1,
       ...event,
     })),
-    { id: PLAYERS_CATALOG_ID, season: 2027, set_key: "signature", included_by_default: false, sort_order: 9, start_date: null, end_date: null, ...PLAYERS_2027 },
     ...MAJORS_2027.map((event, index) => ({
       id: 201 + index,
       season: 2027,

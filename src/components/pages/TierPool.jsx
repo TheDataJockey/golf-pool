@@ -282,7 +282,7 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
           {missing.map(row => (
             <button key={row.id} type="button" disabled={busy} onClick={() => addCatalog(row)} style={button}>
-              Add {row.name}{row.included_by_default ? "" : " (optional)"}
+              Add {row.name}
             </button>
           ))}
         </div>

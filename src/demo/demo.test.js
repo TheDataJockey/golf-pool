@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { computeSeasonTotals } from "../lib/scoring.js";
 import { canManagePool, showPoolSwitcher } from "../lib/pools.js";
 import { createDemoClient } from "./demoClient.js";
-import { PLAYERS_CATALOG_ID, TIER_POOL_ID } from "./tierFixture.js";
+import { TIER_POOL_ID } from "./tierFixture.js";
 import {
   DEMO_ADMIN_EMAIL,
   DEMO_COMMISSIONER_EMAIL,
@@ -440,7 +440,7 @@ describe("tier pool demo", () => {
     }
   });
 
-  it("lets the commissioner fix a locked card and add The Players to a new signature pool", async () => {
+  it("lets the commissioner fix a locked card, and a new signature pool starts with nine events", async () => {
     const client = createDemoClient();
     await client.auth.signInWithPassword({ email: DEMO_ADMIN_EMAIL, password: "demo" });
     const casey = profiles.find(person => person.email === DEMO_MEMBER_EMAIL);
@@ -452,13 +452,9 @@ describe("tier pool demo", () => {
     const created = await client.rpc("create_pool", { p_name: "Elevated 2027", p_season: 2027, p_pool_type: "signature" });
     expect(created.error).toBeNull();
     const events = await client.from("tier_pool_events").select("*").eq("pool_id", created.data);
-    expect(events.data).toHaveLength(8);
+    expect(events.data).toHaveLength(9);
     expect(events.data.map(row => row.name)).toContain("Cadillac Championship");
-    expect(events.data.some(row => /players/i.test(row.name))).toBe(false);
-    const added = await client.rpc("add_tier_pool_event", { p_pool: created.data, p_catalog: PLAYERS_CATALOG_ID });
-    expect(added.error).toBeNull();
-    const after = await client.from("tier_pool_events").select("*").eq("pool_id", created.data);
-    expect(after.data).toHaveLength(9);
+    expect(events.data.map(row => row.name)).toContain("THE PLAYERS Championship");
   });
 });
 
