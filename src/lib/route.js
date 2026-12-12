@@ -4,7 +4,7 @@
 // The site has no router library. main.jsx uses this to decide
 // which screen to mount. Matching is exact on purpose: a pool
 // slug or invite code that merely contains "pick" must not open
-// the emailed pick page.
+// the emailed pick page. /reminders/off is the unsubscribe link.
 // ============================================================
 
 export const JOIN_CODE_KEY = "baggers.join";
@@ -19,6 +19,7 @@ export function resolveRoute(pathname, hash = "") {
   const raw = pathname || "/";
   const path = raw.length > 1 ? raw.replace(/\/+$/, "") : raw;
   if (path === "/pick") return { kind: "pick" };
+  if (path === "/reminders/off") return { kind: "reminders" };
   const join = path.match(/^\/join\/([^/]+)$/);
   if (join) {
     return { kind: "join", code: decodeURIComponent(join[1]), fromSignup: /(^|[#&])type=signup(&|$)/.test(hash || "") };
