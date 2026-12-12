@@ -1,5 +1,6 @@
 // Pure helpers for DataGolf payloads, course history, and round weather.
 // No network and no Supabase. The edge functions and the screens both use this.
+import { scoreVenueMatch } from "./courseNames.js";
 
 export const MAJOR_EVENT_IDS = [14, 26, 33, 100];
 export const PREDICTION_MIN_YEAR = 2020;
@@ -31,8 +32,8 @@ export function courseKey(value) {
 export function coursesMatch(a, b) {
   const left = courseKey(a);
   const right = courseKey(b);
-  if (!left || !right) return false;
-  return left === right || left.includes(right) || right.includes(left);
+  if (left && right && (left === right || left.includes(right) || right.includes(left))) return true;
+  return scoreVenueMatch(a, b) > 0;
 }
 
 export function displayName(datagolfName) {
@@ -384,59 +385,158 @@ export function datesFromCompleted(eventCompleted) {
   return { startDate: start.toISOString().slice(0, 10), endDate: match[1] };
 }
 
-export function chooseCourseLocation({ year, course, locations }) {
-  const rows = (locations || []).filter(row => row && row.latitude != null && row.longitude != null);
-  const exact = rows.find(row => Number(row.calendar_year) === Number(year));
-  if (exact) return { location: exact, fallback: false, note: null };
+// About 2 km. Two pins inside this box are the same place for a weather call.
+const SAME_POINT_DEGREES = 0.02;
 
-  const covered = rows.filter(row => SCHEDULE_SEASONS.includes(Number(row.calendar_year)));
-  const wanted = courseKey(course);
-  if (!wanted) {
-    return { location: null, fallback: false, note: `no coordinates for ${year} and no course name to match` };
-  }
-  const matches = covered.filter(row => courseKey(row.course) === wanted);
-  if (!matches.length) {
-    if (!covered.length) return { location: null, fallback: false, note: `no coordinates for ${year}` };
-    const names = [...new Set(covered.map(row => row.course).filter(Boolean))];
-    const shown = names.length ? names.join(", ") : "a different course";
-    return { location: null, fallback: false, note: `no coordinates for ${year}; ${course} does not match ${shown}` };
-  }
-  matches.sort((a, b) => {
-    const distance = Number(a.calendar_year) - Number(year);
-    const other = Number(b.calendar_year) - Number(year);
-    const diff = Math.abs(distance) - Math.abs(other);
-    if (diff !== 0) return diff;
-    return Number(b.calendar_year) - Number(a.calendar_year);
-  });
-  const picked = matches[0];
+function locatedRows(locations) {
+  return (locations || []).filter(row => row && row.latitude != null && row.longitude != null);
+}
+
+function samePoint(a, b) {
+  return Math.abs(Number(a.latitude) - Number(b.latitude)) <= SAME_POINT_DEGREES
+    && Math.abs(Number(a.longitude) - Number(b.longitude)) <= SAME_POINT_DEGREES;
+}
+
+function listNames(rows) {
+  return [...new Set(rows.map(row => row.course).filter(Boolean))].join(", ");
+}
+
+function courseMiss(course, reason, candidates) {
   return {
-    location: {
-      latitude: picked.latitude,
-      longitude: picked.longitude,
-      course: picked.course,
-      calendar_year: picked.calendar_year,
-    },
-    fallback: true,
-    note: `coordinates from ${picked.calendar_year} (${picked.course})`,
+    location: null,
+    fallback: false,
+    note: reason,
+    unmatched: { course: course || null, reason, candidates: candidates || null },
   };
 }
 
-export function resolveWeatherPlace({ year, course, startDate, endDate, latitude, longitude, locations }) {
+function borrowedPoint(course, row, note) {
+  const fuzzy = courseKey(course) !== courseKey(row.course);
+  return {
+    location: {
+      latitude: row.latitude,
+      longitude: row.longitude,
+      course: row.course,
+      calendar_year: row.calendar_year ?? null,
+    },
+    fallback: true,
+    note: [note, fuzzy ? `matched "${course}"` : null].filter(Boolean).join("; "),
+    unmatched: null,
+  };
+}
+
+function closestCovered(course, covered, year) {
+  const scored = covered
+    .map(row => ({ row, score: scoreVenueMatch(course, row.course) }))
+    .filter(item => item.score > 0);
+  if (!scored.length || !scored.every(item => samePoint(item.row, scored[0].row))) {
+    return { scored, picked: null };
+  }
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (year == null) return Number(b.row.calendar_year) - Number(a.row.calendar_year);
+    const distance = Math.abs(Number(a.row.calendar_year) - Number(year));
+    const other = Math.abs(Number(b.row.calendar_year) - Number(year));
+    if (distance !== other) return distance - other;
+    return Number(b.row.calendar_year) - Number(a.row.calendar_year);
+  });
+  return { scored, picked: scored[0].row };
+}
+
+// An alias supplies a point, or names a course that already has a 2024–2026 point.
+// It never supplies that other year's dates.
+function fromAliases(course, covered, aliases) {
+  const hits = (aliases || []).filter(alias => alias && scoreVenueMatch(course, alias.alias_name) > 0);
+  const points = [];
+  for (const alias of hits) {
+    if (alias.latitude != null && alias.longitude != null) {
+      points.push({
+        row: {
+          latitude: alias.latitude,
+          longitude: alias.longitude,
+          course: alias.canonical_name || alias.alias_name,
+          calendar_year: null,
+        },
+        note: `coordinates from alias "${alias.alias_name}"`,
+      });
+      continue;
+    }
+    const canonical = String(alias.canonical_name || "").trim();
+    if (!canonical) continue;
+    const found = closestCovered(canonical, covered, null);
+    if (!found.picked) continue;
+    points.push({
+      row: found.picked,
+      note: `coordinates from ${found.picked.calendar_year} (${found.picked.course}) via alias "${alias.alias_name}"`,
+    });
+  }
+  if (!points.length) return null;
+  if (!points.every(item => samePoint(item.row, points[0].row))) return { ambiguous: true };
+  return { point: borrowedPoint(course, points[0].row, points[0].note) };
+}
+
+export function chooseCourseLocation({ year, course, locations, aliases }) {
+  const rows = locatedRows(locations);
+  const exact = rows.find(row => Number(row.calendar_year) === Number(year));
+  if (exact) return { location: exact, fallback: false, note: null, unmatched: null };
+
+  const covered = rows.filter(row => SCHEDULE_SEASONS.includes(Number(row.calendar_year)));
+  const known = listNames(covered);
+  const named = String(course || "").trim();
+  if (!named) {
+    return courseMiss(null, `no coordinates for ${year} and no course name to match`, known);
+  }
+
+  const automatic = closestCovered(named, covered, year);
+  if (automatic.picked) {
+    return borrowedPoint(named, automatic.picked, `coordinates from ${automatic.picked.calendar_year} (${automatic.picked.course})`);
+  }
+
+  const alias = fromAliases(named, covered, aliases);
+  if (alias?.point) return alias.point;
+
+  if (automatic.scored.length || alias?.ambiguous) {
+    const which = listNames((automatic.scored.length ? automatic.scored : []).map(item => item.row));
+    const shown = which || known || "more than one course";
+    return courseMiss(named, `no coordinates for ${year}; ${named} matches more than one course (${shown})`, shown);
+  }
+  if (!covered.length) return courseMiss(named, `no coordinates for ${year}`, null);
+  return courseMiss(named, `no coordinates for ${year}; ${named} does not match ${known || "a different course"}`, known);
+}
+
+function yearMatchesDate(value, year) {
+  const match = String(value || "").match(/^(\d{4})-\d{2}-\d{2}/);
+  return !!match && Number(match[1]) === Number(year);
+}
+
+export function resolveWeatherPlace({ year, course, startDate, endDate, latitude, longitude, locations, aliases }) {
   const ownStart = startDate || null;
   const ownEnd = endDate || null;
   if (latitude != null && longitude != null) {
     if (!ownStart) {
-      return { latitude, longitude, startDate: null, endDate: ownEnd, course: course || null, note: `no start date for ${year}`, giveUp: true };
+      return { latitude, longitude, startDate: null, endDate: ownEnd, course: course || null, note: `no start date for ${year}`, giveUp: true, unmatched: null };
     }
-    return { latitude, longitude, startDate: ownStart, endDate: ownEnd, course: course || null, note: null, giveUp: false };
+    return { latitude, longitude, startDate: ownStart, endDate: ownEnd, course: course || null, note: null, giveUp: false, unmatched: null };
   }
 
-  const choice = chooseCourseLocation({ year, course, locations });
+  const choice = chooseCourseLocation({ year, course, locations, aliases });
   if (!choice.location) {
-    return { latitude: null, longitude: null, startDate: ownStart, endDate: ownEnd, course: course || null, note: choice.note, giveUp: true };
+    return {
+      latitude: null,
+      longitude: null,
+      startDate: ownStart,
+      endDate: ownEnd,
+      course: course || null,
+      note: choice.note,
+      giveUp: true,
+      unmatched: choice.unmatched,
+    };
   }
-  const start = ownStart || (choice.fallback ? null : choice.location.start_date || null);
-  const end = ownEnd || (choice.fallback ? null : choice.location.end_date || null);
+  // A borrowed pin never brings the year those coordinates were measured.
+  const locStart = !choice.fallback && yearMatchesDate(choice.location.start_date, year) ? choice.location.start_date : null;
+  const locEnd = !choice.fallback && yearMatchesDate(choice.location.end_date, year) ? choice.location.end_date : null;
+  const start = ownStart || locStart;
+  const end = ownEnd || locEnd;
   const resolvedCourse = course || choice.location.course || null;
   if (!start) {
     return {
@@ -447,6 +547,7 @@ export function resolveWeatherPlace({ year, course, startDate, endDate, latitude
       course: resolvedCourse,
       note: [choice.note, `no start date for ${year}`].filter(Boolean).join("; "),
       giveUp: true,
+      unmatched: null,
     };
   }
   return {
@@ -457,6 +558,7 @@ export function resolveWeatherPlace({ year, course, startDate, endDate, latitude
     course: resolvedCourse,
     note: choice.note,
     giveUp: false,
+    unmatched: null,
   };
 }
 

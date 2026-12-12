@@ -58,6 +58,20 @@ grant select on _ids to authenticated, anon;
 
 insert into public.golf_events (tour, calendar_year, datagolf_event_id, name)
 values ('pga', 2024, 14, 'Masters Tournament');
+
+select public._assert(
+  public._try($$insert into public.golf_course_aliases (alias_name) values ('Nowhere')$$) is not null,
+  'an alias needs a canonical name or coordinates');
+select public._assert(
+  public._try($$insert into public.golf_course_aliases (alias_name, latitude) values ('Half', 42)$$) is not null,
+  'latitude and longitude are stored together');
+insert into public.golf_course_aliases (alias_name, latitude, longitude, note)
+values ('The Country Club', 42.210000, -71.150000, 'Brookline');
+select public._assert(
+  public._try($$insert into public.golf_course_aliases (alias_name, latitude, longitude) values ('the country club', 1, 2)$$) is not null,
+  'alias names are unique ignoring case');
+insert into public.golf_course_match_misses (tour, datagolf_event_id, calendar_year, course, reason, candidates)
+values ('pga', 26, 1988, 'The Country Club', 'no coordinates for 1988; The Country Club does not match Oakmont Country Club', 'Oakmont Country Club');
 insert into public.pools (id, name, slug, season, owner_id)
 values ('00000000-0000-4000-8000-000000000099', 'Other', 'other-pool', 2024,
   (select id from public.profiles where name = 'Brian'));
@@ -67,6 +81,9 @@ values ('00000000-0000-4000-8000-000000000099', 2024, '2024', 'csv');
 set role anon;
 select public._as('anon', null, null);
 select public._assert(public._try('select count(*) from public.golf_events') is not null, 'anon cannot read golf events');
+select public._assert(public._try('select count(*) from public.golf_course_aliases') is not null, 'anon cannot read course aliases');
+select public._assert(public._try('select count(*) from public.golf_course_match_misses') is not null, 'anon cannot read unmatched courses');
+select public._assert(public._try('select count(*) from public.v_golf_unmatched_courses') is not null, 'anon cannot read the unmatched course list');
 select public._assert(public._try('select count(*) from public.pool_seasons') is not null, 'anon cannot read seasons');
 select public._assert(public._try('select public.datagolf_reserve(''/preds/in-play'')') is not null, 'anon cannot spend the budget');
 reset role;
@@ -74,6 +91,12 @@ reset role;
 set role authenticated;
 select public._as('authenticated', 'brian@example.com', (select brian_uid from _ids));
 select public._assert((select count(*) from public.golf_events) >= 1, 'signed-in user can read golf events');
+select public._assert((select count(*) from public.golf_course_aliases) = 1, 'signed-in user can read course aliases');
+select public._assert((select course from public.v_golf_unmatched_courses) = 'The Country Club', 'signed-in user can read the unmatched course list');
+select public._assert((select events from public.v_golf_unmatched_courses) = 1, 'unmatched list counts events for one course');
+select public._assert(
+  public._try($$insert into public.golf_course_aliases (alias_name, latitude, longitude) values ('Winged Foot GC', 41.000000, -73.000000)$$) is not null,
+  'members cannot add course aliases');
 select public._assert((select count(*) from public.pool_seasons where pool_id = '00000000-0000-4000-8000-000000000001') = 1, 'member sees own season');
 select public._assert((select count(*) from public.pool_seasons where pool_id = '00000000-0000-4000-8000-000000000099') = 0, 'member cannot see another pool');
 select public._assert(public._try('select public.datagolf_reserve(''/preds/in-play'')') is not null, 'members cannot spend the budget');
