@@ -174,6 +174,7 @@ describe("weather and history", () => {
     expect(masters.startDate).toBe("2019-04-11");
     expect(masters.endDate).toBe("2019-04-14");
     expect(masters.note).toContain("2025");
+    expect(masters.note).not.toContain("2025-04-10");
 
     const moved = resolveWeatherPlace({
       year: 2020,
@@ -184,6 +185,8 @@ describe("weather and history", () => {
     expect(moved.giveUp).toBe(true);
     expect(moved.latitude).toBe(null);
     expect(moved.note).toContain("does not match");
+    expect(moved.unmatched.course).toBe("TPC Harding Park");
+    expect(moved.unmatched.candidates).toContain("Valhalla");
 
     const exact = chooseCourseLocation({
       year: 2024,
@@ -192,6 +195,7 @@ describe("weather and history", () => {
     });
     expect(exact.fallback).toBe(false);
     expect(exact.location.latitude).toBe(38.24);
+    expect(exact.unmatched).toBe(null);
 
     const noDate = resolveWeatherPlace({
       year: 2018,
@@ -200,8 +204,137 @@ describe("weather and history", () => {
     });
     expect(noDate.giveUp).toBe(true);
     expect(noDate.note).toContain("no start date");
+    expect(noDate.startDate).toBe(null);
+    expect(noDate.unmatched).toBe(null);
     expect(datesFromCompleted("2020-08-09")).toEqual({ startDate: "2020-08-06", endDate: "2020-08-09" });
     expect(datesFromCompleted("")).toBe(null);
+  });
+
+  it("matches a renamed venue and still refuses another year's dates", () => {
+    const locations = [
+      { calendar_year: 2024, course: "Pinehurst Resort & Country Club (Course No. 2)", latitude: 35.19, longitude: -79.47, start_date: "2024-06-13", end_date: "2024-06-16" },
+      { calendar_year: 2025, course: "Oakmont Country Club", latitude: 40.53, longitude: -79.83, start_date: "2025-06-12", end_date: "2025-06-15" },
+      { calendar_year: 2026, course: "Shinnecock Hills Golf Club", latitude: 40.89, longitude: -72.44, start_date: "2026-06-18", end_date: "2026-06-21" },
+      { calendar_year: 2023, course: "Oakmont Country Club", latitude: 1, longitude: 2, start_date: "2023-06-15" },
+    ];
+    const oakmont = resolveWeatherPlace({
+      year: 2016,
+      course: "Oakmont CC",
+      startDate: "2016-06-16",
+      endDate: "2016-06-19",
+      locations,
+    });
+    expect(oakmont.giveUp).toBe(false);
+    expect(oakmont.latitude).toBe(40.53);
+    expect(oakmont.longitude).toBe(-79.83);
+    expect(oakmont.startDate).toBe("2016-06-16");
+    expect(oakmont.endDate).toBe("2016-06-19");
+    expect(oakmont.note).toContain("matched");
+    expect(coursesMatch("Augusta National GC", "Augusta National Golf Club")).toBe(true);
+    expect(coursesMatch("Royal Birkdale", "Royal Troon")).toBe(false);
+
+    const renamed = resolveWeatherPlace({
+      year: 1999,
+      course: "Augusta National GC",
+      startDate: "1999-04-08",
+      endDate: "1999-04-11",
+      locations: [
+        { calendar_year: 2025, course: "Augusta National Golf Club", latitude: 33.5, longitude: -82.02, start_date: "2025-04-10", end_date: "2025-04-13" },
+      ],
+    });
+    expect(renamed.latitude).toBe(33.5);
+    expect(renamed.startDate).toBe("1999-04-08");
+    expect(renamed.endDate).toBe("1999-04-11");
+
+    const sponsor = chooseCourseLocation({
+      year: 2022,
+      course: "Bay Hill Club & Lodge",
+      locations: [
+        { calendar_year: 2026, course: "Arnold Palmer's Bay Hill Club & Lodge", latitude: 28.45, longitude: -81.51, start_date: "2026-03-05" },
+      ],
+    });
+    expect(sponsor.location.latitude).toBe(28.45);
+    expect(sponsor.fallback).toBe(true);
+
+    const noOwnDate = resolveWeatherPlace({
+      year: 2018,
+      course: "Augusta National GC",
+      locations: [
+        { calendar_year: 2025, course: "Augusta National Golf Club", latitude: 33.5, longitude: -82.02, start_date: "2025-04-10", end_date: "2025-04-13" },
+      ],
+    });
+    expect(noOwnDate.giveUp).toBe(true);
+    expect(noOwnDate.startDate).toBe(null);
+    expect(noOwnDate.latitude).toBe(33.5);
+
+    const sameYear = resolveWeatherPlace({
+      year: 2025,
+      course: "Oakmont Country Club",
+      locations,
+    });
+    expect(sameYear.giveUp).toBe(false);
+    expect(sameYear.startDate).toBe("2025-06-12");
+    expect(sameYear.endDate).toBe("2025-06-15");
+
+    const wrongYearOnRow = resolveWeatherPlace({
+      year: 2024,
+      course: "Valhalla Golf Club",
+      locations: [
+        { calendar_year: 2024, course: "Valhalla Golf Club", latitude: 38.24, longitude: -85.7, start_date: "2025-05-16", end_date: "2025-05-19" },
+      ],
+    });
+    expect(wrongYearOnRow.giveUp).toBe(true);
+    expect(wrongYearOnRow.startDate).toBe(null);
+    expect(wrongYearOnRow.latitude).toBe(38.24);
+  });
+
+  it("uses an alias pin and records a course that still does not match", () => {
+    const locations = [
+      { calendar_year: 2024, course: "Pinehurst Resort (No. 2)", latitude: 35.19, longitude: -79.47, start_date: "2024-06-13" },
+      { calendar_year: 2025, course: "Pinehurst Resort (No. 4)", latitude: 35.25, longitude: -79.55, start_date: "2025-06-12" },
+      { calendar_year: 2026, course: "Shinnecock Hills Golf Club", latitude: 40.89, longitude: -72.44, start_date: "2026-06-18" },
+    ];
+    const ambiguous = chooseCourseLocation({ year: 2010, course: "Pinehurst Resort", locations });
+    expect(ambiguous.location).toBe(null);
+    expect(ambiguous.unmatched.reason).toContain("more than one");
+
+    const tied = resolveWeatherPlace({
+      year: 2014,
+      course: "Pinehurst Resort",
+      startDate: "2014-06-12",
+      endDate: "2014-06-15",
+      locations,
+      aliases: [{ alias_name: "Pinehurst Resort", canonical_name: "Pinehurst Resort (No. 2)" }],
+    });
+    expect(tied.giveUp).toBe(false);
+    expect(tied.latitude).toBe(35.19);
+    expect(tied.startDate).toBe("2014-06-12");
+    expect(tied.endDate).toBe("2014-06-15");
+    expect(tied.note).toContain("alias");
+    expect(String(tied.note)).not.toContain("2024-06-13");
+
+    const brookline = resolveWeatherPlace({
+      year: 1988,
+      course: "The Country Club",
+      startDate: "1988-06-16",
+      endDate: "1988-06-20",
+      locations,
+      aliases: [{ alias_name: "The Country Club", latitude: 42.21, longitude: -71.15, note: "Brookline" }],
+    });
+    expect(brookline.latitude).toBe(42.21);
+    expect(brookline.longitude).toBe(-71.15);
+    expect(brookline.startDate).toBe("1988-06-16");
+    expect(brookline.endDate).toBe("1988-06-20");
+    expect(brookline.unmatched).toBe(null);
+
+    const winged = chooseCourseLocation({
+      year: 2020,
+      course: "Winged Foot GC",
+      locations,
+    });
+    expect(winged.location).toBe(null);
+    expect(winged.unmatched.course).toBe("Winged Foot GC");
+    expect(winged.unmatched.candidates).toContain("Shinnecock");
   });
 
   it("splits a round into morning and afternoon waves", () => {

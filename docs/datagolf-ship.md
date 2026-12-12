@@ -170,7 +170,7 @@ Scope: the five most recent PGA Tour seasons in DataGolf's event list, plus Mast
 
 A planning estimate, before the live event list is known: about 340–400 events, about 700–900 DataGolf calls, about 20–25 minutes of request time at 40 per minute, and about 35–50 minutes of wall clock with database writes. Open-Meteo is one call per event that has coordinates (direct from `get-schedule` for 2024–2026, or a same-course fallback for an older year). Those calls are not part of the DataGolf limit. The script sleeps 5 minutes if DataGolf answers 429.
 
-`get-schedule` coordinates are stored per event and year. An event with no row for that exact year can use latitude and longitude from the same event in 2024–2026 only when the course name matches. Another year's dates are never used. If that event's own start date was not saved, the backfill reads `event_completed` from the rounds feed (one call) and treats the event as Thursday–Sunday. If the course does not match, or there is no course name to compare, weather is skipped and the reason is stored on `datagolf_backfill_event.last_error`. A major that changed courses does not reuse the other course's lat/long.
+`get-schedule` coordinates are stored per event and year. An event with no row for that exact year can use latitude and longitude from the same event in 2024–2026 when the course names are the same venue: abbreviations (`GC`, `CC`), sponsor prefixes (`Arnold Palmer's Bay Hill`), a city suffix, and a course listed inside a semicolon-separated host string. A different course does not match. Oakmont is not Pinehurst, South is not North, and Royal Birkdale is not Royal Troon. When two different pins both match, the event is skipped instead of picking one. Another year's dates are never used. If that event's own start date was not saved, the backfill reads `event_completed` from the rounds feed (one call) and treats the event as Thursday–Sunday. If the course still does not match, weather is skipped, the reason stays on `datagolf_backfill_event.last_error`, and the course is added to `golf_course_match_misses`. Coordinates already stored on that event's `golf_events` row are used as-is.
 
 Going forward, `get-field` stores this week's pre-tournament odds and skill ratings. `sync-earnings` stores rounds, archive odds, and weather for events that just finished.
 
@@ -229,11 +229,57 @@ Signup, password-reset, and magic-link mail are sent by Supabase Auth, not those
 - Authentication → Emails → SMTP Settings: either send auth mail from `help@baggersgolf.com`, or keep the current sender and add a forward from that mailbox to `help@baggersgolf.com`.
 - Do not change the live SMTP password or templates from a pull request. The HTML files in `supabase/auth-templates/` are still paste-in copies for the dashboard.
 
+## Course aliases
+
+Apply `supabase/migrations/20261212120000_course_match_aliases.sql` before deploying the functions that write weather. It does not call DataGolf and it does not change stored weather. Then deploy `backfill-golf-history` and `sync-earnings` with `verify_jwt` on. Do not reset `weather_done` for events that already have weather rows. An event that already has latitude and longitude on `golf_events` keeps that point.
+
+Courses that still cannot be placed show up here after a weather pass:
+
+```sql
+select course, events, first_year, last_year, reason, candidates, last_seen_at
+from public.v_golf_unmatched_courses
+order by events desc, course;
+```
+
+An alias is a spelling plus a point, or a spelling plus the course name already stored for 2024–2026. It does not store dates. Weather keeps using the event's own start and end. Look up the pin before inserting one. The numbers below only show the shape of the statement.
+
+```sql
+insert into public.golf_course_aliases (alias_name, latitude, longitude, note)
+values ('The Country Club', 42.210000, -71.150000, 'Brookline');
+
+insert into public.golf_course_aliases (alias_name, canonical_name, note)
+values ('Winged Foot GC', 'Winged Foot Golf Club', 'only helps once a covered year uses that name');
+```
+
+After the alias exists, re-queue only events that are on the miss list and have no weather rows. Leave every other event alone.
+
+```sql
+update public.datagolf_backfill_event b
+set weather_done = false,
+    last_error = null,
+    updated_at = now()
+where exists (
+  select 1
+  from public.golf_course_match_misses m
+  where m.tour = b.tour
+    and m.calendar_year = b.calendar_year
+    and m.datagolf_event_id = b.datagolf_event_id
+)
+and not exists (
+  select 1
+  from public.golf_events e
+  join public.golf_round_weather w on w.event_id = e.id
+  where e.tour = b.tour
+    and e.calendar_year = b.calendar_year
+    and e.datagolf_event_id = b.datagolf_event_id
+);
+```
+
 ## Risks
 
 - The live cron already sends the `sb_secret_` key and that passes `verify_jwt`. Replacing it with the legacy service-role JWT is not required. Do not leave job 17 running after the queue is empty.
 - Duplicate players collapse to one row per conflict key. Two different people who share a DataGolf name would keep the fuller row. That is the same unique key the tables already have.
-- A same-course fallback copies lat/long from 2024–2026 only when the normalized course name is equal. A renamed course, or a name that does not match after the city suffix is stripped, is skipped. A course that moved but kept the same name would reuse the later point. Another year's dates are not used. When the only date is `event_completed`, the start is treated as three days earlier (Thursday–Sunday). A weather-only re-run of an older event spends one extra rounds call to read that date.
+- A same-venue fallback copies lat/long from 2024–2026 when the course names match after abbreviations, sponsor prefixes, and layout words are accounted for. A renamed course that still does not match is listed in `v_golf_unmatched_courses` until an alias is added. A course that moved but kept the same name would reuse the later point. Two pins that both match are skipped. Another year's dates are not used. When the only date is `event_completed`, the start is treated as three days earlier (Thursday–Sunday). A weather-only re-run of an older event spends one extra rounds call to read that date.
 - The first resumed backfill call spends up to three `get-schedule` requests (2024–2026) before it continues the queue. A 400 is recorded and not retried until the `schedule-locations` row is deleted.
 - OPTIONS is answered inside the function, before DataGolf or Resend. POST still requires a bearer JWT. If the platform starts rejecting OPTIONS before the function runs, browser invites fail until that gateway check lets the preflight through.
 - `sync-earnings` no longer walks every past event. History is the backfill's job. A pool event that ended more than 14 days ago and never got earnings will not be picked up by the Monday job.
