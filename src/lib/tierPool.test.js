@@ -4,8 +4,11 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { MAJORS_2027, SIGNATURE_2027 } from "../demo/signature2027.js";
 import {
+  TIER_LAYOUT_LOCKED,
+  applyTierRuleUpdate,
   assignTiers,
   buildTierStandings,
+  cardOwnerLabel,
   cardScore,
   defaultTierDeadline,
   formatWinPct,
@@ -154,6 +157,25 @@ describe("rules", () => {
     expect(validateTierRules({ tier_count: 1, picks_per_tier: 1, scores_that_count: 1 })).toMatch(/2 to 8/);
     expect(validateTierRules({ tier_count: 6, picks_per_tier: 1, scores_that_count: 7 })).toMatch(/between 1 and/);
     expect(validateTierRules({ tier_count: 8, picks_per_tier: 3, scores_that_count: 4 })).toMatch(/12/);
+  });
+
+  it("saves the other rules when cards exist and leaves the layout alone", () => {
+    const current = { tier_count: 6, picks_per_tier: 1, scores_that_count: 4, tiebreaker: "next_best", score_mode: "finish" };
+    const saved = applyTierRuleUpdate(current, { tier_count: 4, scores_that_count: 5, tiebreaker: "total", score_mode: "money" }, true);
+    expect(saved.error).toBeNull();
+    expect(saved.layoutRefused).toBe(true);
+    expect(saved.settings.tier_count).toBe(6);
+    expect(saved.settings.picks_per_tier).toBe(1);
+    expect(saved.settings.scores_that_count).toBe(5);
+    expect(saved.settings.score_mode).toBe("money");
+    expect(TIER_LAYOUT_LOCKED.startsWith("Tiers and picks per tier")).toBe(true);
+    expect(applyTierRuleUpdate(current, { tier_count: 4 }, false).layoutRefused).toBe(false);
+    expect(applyTierRuleUpdate(current, { tier_count: 4 }, false).settings.tier_count).toBe(4);
+  });
+
+  it("names someone else's card and keeps Your card for yourself", () => {
+    expect(cardOwnerLabel("Casey Morgan", false)).toBe("Casey Morgan's card");
+    expect(cardOwnerLabel("Casey Morgan", true)).toBe("Your card");
   });
 
   it("describes the card without money", () => {

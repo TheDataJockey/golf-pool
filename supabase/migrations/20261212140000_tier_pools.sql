@@ -551,16 +551,28 @@ declare
   v_tie text;
   v_mode text;
   v_new jsonb;
+  v_locked boolean := false;
 begin
   if not private.can_manage_pool(p_pool) then raise exception 'commissioners only'; end if;
   select settings into v_old from public.pools where id = p_pool and pool_type = 'tier';
   if v_old is null then raise exception 'not a tier pool'; end if;
 
-  v_tier := coalesce((p_rules ->> 'tier_count')::integer, 6);
-  v_per := coalesce((p_rules ->> 'picks_per_tier')::integer, 1);
-  v_count := coalesce((p_rules ->> 'scores_that_count')::integer, 4);
-  v_tie := coalesce(p_rules ->> 'tiebreaker', 'next_best');
+  v_tier := coalesce((p_rules ->> 'tier_count')::integer, coalesce((v_old ->> 'tier_count')::integer, 6));
+  v_per := coalesce((p_rules ->> 'picks_per_tier')::integer, coalesce((v_old ->> 'picks_per_tier')::integer, 1));
+  v_count := coalesce((p_rules ->> 'scores_that_count')::integer, coalesce((v_old ->> 'scores_that_count')::integer, 4));
+  v_tie := coalesce(p_rules ->> 'tiebreaker', coalesce(v_old ->> 'tiebreaker', 'next_best'));
   v_mode := coalesce(p_rules ->> 'score_mode', v_old ->> 'score_mode', 'finish');
+
+  -- Cards already exist: keep the layout and still save the other rules.
+  if (
+    coalesce((v_old ->> 'tier_count')::integer, 6) is distinct from v_tier
+    or coalesce((v_old ->> 'picks_per_tier')::integer, 1) is distinct from v_per
+  ) and exists (select 1 from public.tier_picks where pool_id = p_pool) then
+    v_locked := true;
+    v_tier := coalesce((v_old ->> 'tier_count')::integer, 6);
+    v_per := coalesce((v_old ->> 'picks_per_tier')::integer, 1);
+  end if;
+
   if v_tier < 2 or v_tier > 8 then raise exception 'Use 2 to 8 tiers.'; end if;
   if v_per < 1 or v_per > 3 then raise exception 'Use 1 to 3 picks per tier.'; end if;
   if v_tier * v_per > 12 then raise exception 'A card can have at most 12 picks.'; end if;
@@ -569,13 +581,6 @@ begin
   end if;
   if v_tie not in ('next_best', 'total') then raise exception 'unknown tiebreaker'; end if;
   if v_mode not in ('finish', 'money') then raise exception 'unknown scoring mode'; end if;
-
-  if (
-    coalesce((v_old ->> 'tier_count')::integer, 6) is distinct from v_tier
-    or coalesce((v_old ->> 'picks_per_tier')::integer, 1) is distinct from v_per
-  ) and exists (select 1 from public.tier_picks where pool_id = p_pool) then
-    raise exception 'clear every pick before changing tiers or picks per tier';
-  end if;
 
   v_new := coalesce(v_old, '{}'::jsonb) || jsonb_build_object(
     'tier_count', v_tier,
@@ -588,6 +593,9 @@ begin
   if coalesce((v_old ->> 'tier_count')::integer, 6) is distinct from v_tier
      or coalesce((v_old ->> 'picks_per_tier')::integer, 1) is distinct from v_per then
     delete from public.tier_field_tiers where pool_id = p_pool;
+  end if;
+  if v_locked then
+    return v_new || jsonb_build_object('layout_refused', true);
   end if;
   return v_new;
 end;

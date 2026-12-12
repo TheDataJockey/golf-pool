@@ -159,9 +159,15 @@ from public.tier_field_tiers t
 where t.rank_in_field % 2 = 0;
 select public._assert(public._try($$select public.build_tier_field((select id from _made where kind = 'maj'), (select pool_event_id from public.tier_picks limit 1))$$) like '%tiers stay%', 'an ordinary rebuild does not wipe cards');
 select public._assert(public._try($$select public.rebuild_tier_field((select id from _made where kind = 'maj'), (select pool_event_id from public.tier_picks limit 1), 'nope')$$) like '%event name%', 'the event name has to be typed');
-select public._assert(public._try($$select public.update_tier_rules((select id from _made where kind = 'maj'), '{"tier_count":4}'::jsonb)$$) like '%clear every pick%', 'tier count stays put while cards exist');
-select public._assert(public._try($$select public.update_tier_rules((select id from _made where kind = 'maj'), '{"scores_that_count":5,"tiebreaker":"total"}'::jsonb)$$) is null, 'how many count can change');
-select public.update_tier_rules((select id from _made where kind = 'maj'), '{"tier_count":6,"picks_per_tier":1,"scores_that_count":4,"tiebreaker":"next_best"}'::jsonb);
+select public._assert(
+  (public.update_tier_rules((select id from _made where kind = 'maj'), '{"tier_count":4,"scores_that_count":5,"tiebreaker":"total","score_mode":"money"}'::jsonb) ->> 'layout_refused') = 'true',
+  'a layout change is refused without rejecting the other rules');
+select public._assert((select settings ->> 'tier_count' from public.pools where id = (select id from _made where kind = 'maj')) = '6', 'tiers stay once cards exist');
+select public._assert((select settings ->> 'scores_that_count' from public.pools where id = (select id from _made where kind = 'maj')) = '5', 'how many count still saved');
+select public._assert((select settings ->> 'tiebreaker' from public.pools where id = (select id from _made where kind = 'maj')) = 'total', 'tiebreaker still saved');
+select public._assert((select settings ->> 'score_mode' from public.pools where id = (select id from _made where kind = 'maj')) = 'money', 'scoring mode still saved');
+select public._assert((select settings ? 'layout_refused' from public.pools where id = (select id from _made where kind = 'maj')) = false, 'the refusal flag is not stored on the pool');
+select public.update_tier_rules((select id from _made where kind = 'maj'), '{"tier_count":6,"picks_per_tier":1,"scores_that_count":4,"tiebreaker":"next_best","score_mode":"finish"}'::jsonb);
 reset role;
 
 insert into public.golf_event_results (event_id, dg_id, player_name, finish_position, made_cut)

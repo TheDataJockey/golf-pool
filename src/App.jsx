@@ -26,7 +26,7 @@
 // via Edge Functions).
 // ============================================================
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { supabase } from "./supabase.js";
 import { BG, BG2, BORDER, BILLS_RED, BILLS_WHITE, NAV } from "./lib/constants.js";
 import { DemoBanner, DemoSignIn } from "./demo/DemoChrome.jsx";
@@ -75,6 +75,8 @@ export default function App() {
   // ── Navigation / layout ────────────────────────────────
   const [page,    setPage]    = useState("dashboard");
   const [isMobile,setIsMobile]= useState(window.innerWidth <= 768);
+  const mobileHeader = useRef(null);
+  const [mobileHeaderHeight, setMobileHeaderHeight] = useState(0);
 
   // ── Core data from Supabase ────────────────────────────
   // baggers       — pool members (baggers table)
@@ -137,6 +139,16 @@ export default function App() {
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
   }, []);
+
+  useEffect(() => {
+    const node = mobileHeader.current;
+    if (!isMobile || !node) return undefined;
+    const measure = () => setMobileHeaderHeight(node.offsetHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [isMobile, session?.user?.id]);
 
   // ── Auth initialization ────────────────────────────────
   // Handles three scenarios:
@@ -630,22 +642,26 @@ export default function App() {
 
       {/* ── MOBILE HEADER ── */}
       {m && (
-        <div style={{ position:"fixed", top:demoOffset, left:0, right:0, zIndex:100, background:BG2, borderBottom:`1px solid ${BORDER}` }}>
-          <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"10px 16px" }}>
-            <img src="/Baggers_Logo.png" alt="Baggers Golf Pool" style={{ height:40 }} />
-            <div style={{ display:"flex", alignItems:"center", gap:10 }}>
-              <PoolSwitcher pools={pools} current={currentPool} canCreate={canCreate} onSelect={selectPool} onStart={() => setShowStart(true)} />
-              <button onClick={() => setJoinCode("enter")} style={{ background:"transparent", border:"none", color:"#64748b", fontSize:11, cursor:"pointer", textDecoration:"underline" }}>Join</button>
-              <div style={{ fontSize:11, color:"#64748b" }}>{tierPool ? (tierSignature ? "Signature" : "Majors") : `${weekNums.length}/32 wks`}</div>
+        <div ref={mobileHeader} style={{ position:"fixed", top:demoOffset, left:0, right:0, zIndex:100, background:BG2, borderBottom:`1px solid ${BORDER}` }}>
+          <div style={{ display:"flex", flexWrap:"wrap", alignItems:"center", gap:8, padding:"8px 12px" }}>
+            <img src="/Baggers_Logo.png" alt="Baggers Golf Pool" style={{ height:36, width:"auto", maxWidth:100, flex:"0 0 auto" }} />
+            <div style={{ flex:"1 1 72px", minWidth:0, maxWidth:160 }}>
+              <PoolSwitcher fill pools={pools} current={currentPool} canCreate={canCreate} onSelect={selectPool} onStart={() => setShowStart(true)} />
+            </div>
+            <div style={{ display:"flex", alignItems:"center", gap:8, marginLeft:"auto", flex:"0 0 auto" }}>
+              <HelpLink email={session?.user?.email || ""} poolName={currentPool?.name || ""} page={page} style={{ fontSize: 12, padding: "8px 2px" }} />
+              <button onClick={handleLogout} style={{ background:"rgba(198,12,48,0.15)", border:`1px solid rgba(198,12,48,0.3)`, borderRadius:8, padding:"8px 10px", color:BILLS_RED, fontSize:12, cursor:"pointer", fontFamily:"'DM Sans', sans-serif", fontWeight:600 }}>Out</button>
+            </div>
+            <div style={{ flex:"1 1 100%", display:"flex", alignItems:"center", gap:8, minWidth:0 }}>
+              <button onClick={() => setJoinCode("enter")} style={{ background:"transparent", border:"none", color:"#64748b", fontSize:12, cursor:"pointer", textDecoration:"underline", flex:"0 0 auto", padding:"6px 0" }}>Join</button>
+              <div style={{ fontSize:11, color:"#64748b", flex:"0 0 auto" }}>{tierPool ? (tierSignature ? "Signature" : "Majors") : `${weekNums.length}/32 wks`}</div>
               {(loggedInBagger || loggedInMember) && (
                 <button onClick={() => setShowProfile(true)}
-                  style={{ background:"rgba(255,255,255,0.04)", border:`1px solid ${BORDER}`, borderRadius:20, padding:"4px 10px 4px 4px", cursor:"pointer", display:"flex", alignItems:"center", gap:6 }}>
+                  style={{ background:"rgba(255,255,255,0.04)", border:`1px solid ${BORDER}`, borderRadius:20, padding:"4px 10px 4px 4px", cursor:"pointer", display:"flex", alignItems:"center", gap:6, minWidth:0, maxWidth:"100%" }}>
                   <Avatar bagger={loggedInBagger || loggedInMember} size={24} i={baggers.findIndex(b => b.name === (loggedInBagger || loggedInMember)?.name)} />
-                  <span style={{ fontSize:12, color:BILLS_WHITE, fontWeight:600 }}>{(loggedInBagger || loggedInMember)?.username || (loggedInBagger || loggedInMember)?.name}</span>
+                  <span style={{ fontSize:12, color:BILLS_WHITE, fontWeight:600, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{(loggedInBagger || loggedInMember)?.username || (loggedInBagger || loggedInMember)?.name}</span>
                 </button>
               )}
-              <HelpLink email={session?.user?.email || ""} poolName={currentPool?.name || ""} page={page} style={{ fontSize: 11 }} />
-              <button onClick={handleLogout} style={{ background:"rgba(198,12,48,0.15)", border:`1px solid rgba(198,12,48,0.3)`, borderRadius:8, padding:"6px 12px", color:BILLS_RED, fontSize:12, cursor:"pointer", fontFamily:"'DM Sans', sans-serif", fontWeight:600 }}>Out</button>
             </div>
           </div>
           {/* Mobile tab bar */}
@@ -708,7 +724,7 @@ export default function App() {
       )}
 
       {/* ── MAIN CONTENT AREA ── */}
-      <div style={{ marginLeft: m ? 0 : 210, padding: m ? `${128 + demoOffset}px 16px 24px` : `${32 + demoOffset}px 36px` }}>
+      <div style={{ marginLeft: m ? 0 : 210, padding: m ? `${(mobileHeaderHeight || 168) + demoOffset}px 16px 24px` : `${32 + demoOffset}px 36px` }}>
 
         {/* Page heading (desktop only) */}
         {!m && (
@@ -764,6 +780,7 @@ export default function App() {
             members={baggers}
             canManage={managesPool}
             platformAdmin={!!myProfile?.is_platform_admin}
+            m={m}
           />
         )}
 

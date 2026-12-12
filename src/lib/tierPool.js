@@ -3,6 +3,8 @@
 // The best N scores count. Finish mode is lower-better. Money mode is
 // prize money, higher-better, and a missed cut is $0. No entry fees.
 
+export const TIER_LAYOUT_LOCKED = "Tiers and picks per tier can't change after picks are made. Rebuild tiers to start over.";
+
 export const TIER_DEFAULTS = {
   event_set: "majors",
   tier_count: 6,
@@ -39,6 +41,28 @@ export function validateTierRules(raw) {
     return "How many scores count has to be between 1 and the number of picks.";
   }
   return null;
+}
+
+// Once any card exists, tier count and picks per tier stay. The other
+// settings still save. layoutRefused is true when those two were ignored.
+export function applyTierRuleUpdate(current, requested, picksExist) {
+  const prev = normalizeTierRules(current);
+  const asked = normalizeTierRules({ ...prev, ...(requested && typeof requested === "object" ? requested : {}) });
+  const next = { ...asked };
+  const layoutChanged = asked.tier_count !== prev.tier_count || asked.picks_per_tier !== prev.picks_per_tier;
+  const layoutRefused = !!(picksExist && layoutChanged);
+  if (layoutRefused) {
+    next.tier_count = prev.tier_count;
+    next.picks_per_tier = prev.picks_per_tier;
+  }
+  const problem = validateTierRules(next);
+  if (problem) return { settings: prev, layoutRefused: false, error: problem };
+  return { settings: next, layoutRefused, error: null };
+}
+
+export function cardOwnerLabel(name, isSelf) {
+  if (isSelf || !name) return "Your card";
+  return `${name}'s card`;
 }
 
 export function rulesSummary(raw) {

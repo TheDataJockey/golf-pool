@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { BORDER, BILLS_RED, BILLS_WHITE } from "../../lib/constants.js";
 import {
   formatTierDeadline,
+  TIER_LAYOUT_LOCKED,
+  cardOwnerLabel,
   formatTierScore,
   formatWinPct,
   groupTiers,
@@ -34,7 +36,7 @@ const button = {
   fontFamily: "'DM Sans', sans-serif",
 };
 
-export default function TierPool({ supabase, pool, me, members, canManage, platformAdmin }) {
+export default function TierPool({ supabase, pool, me, members, canManage, platformAdmin, m = false }) {
   const [rules, setRules] = useState(() => normalizeTierRules(pool?.settings));
   const [draft, setDraft] = useState(() => normalizeTierRules(pool?.settings));
   const [events, setEvents] = useState([]);
@@ -124,7 +126,7 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
     const next = normalizeTierRules(data || draft);
     setRules(next);
     setDraft(next);
-    setError("");
+    setError(data?.layout_refused ? TIER_LAYOUT_LOCKED : "");
     await reload();
   }
 
@@ -224,6 +226,9 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
   const missing = catalog.filter(row => !onCard.has(String(row.id)));
   const subject = (members || []).find(member => member.id === editingId);
   const editingSelf = editingId === me?.id;
+  const cardsExist = picks.length > 0;
+  const tap = m ? { minHeight: 44, padding: "10px 14px", fontSize: 14, boxSizing: "border-box" } : null;
+  const eventButton = tap ? { ...button, ...tap } : button;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 980 }}>
@@ -232,8 +237,8 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
         <p style={{ ...quiet, margin: "8px 0 0" }}>{rulesSummary(rules)} No entry fee.</p>
         {canManage && (
           <form onSubmit={saveRules} style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14, alignItems: "end" }}>
-            <Field label="Tiers" value={draft.tier_count} onChange={value => setDraft({ ...draft, tier_count: Number(value) })} />
-            <Field label="Picks per tier" value={draft.picks_per_tier} onChange={value => setDraft({ ...draft, picks_per_tier: Number(value) })} />
+            <Field label="Tiers" value={draft.tier_count} disabled={cardsExist} onChange={value => setDraft({ ...draft, tier_count: Number(value) })} />
+            <Field label="Picks per tier" value={draft.picks_per_tier} disabled={cardsExist} onChange={value => setDraft({ ...draft, picks_per_tier: Number(value) })} />
             <Field label="How many count" value={draft.scores_that_count} onChange={value => setDraft({ ...draft, scores_that_count: Number(value) })} />
             <label style={{ fontSize: 11, color: "#64748b" }}>
               Scoring
@@ -251,9 +256,10 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
                 <option value="total">Total of every pick</option>
               </select>
             </label>
-            <button type="submit" disabled={busy} style={{ ...button, background: BILLS_RED, color: BILLS_WHITE, border: "none", fontWeight: 700 }}>Save rules</button>
+            <button type="submit" disabled={busy} style={{ ...eventButton, background: BILLS_RED, color: BILLS_WHITE, border: "none", fontWeight: 700 }}>Save rules</button>
           </form>
         )}
+        {canManage && cardsExist && <p style={{ ...quiet, margin: "10px 0 0" }}>{TIER_LAYOUT_LOCKED}</p>}
       </div>
 
       {error && <div role="alert" style={{ ...card, color: "#f87171" }}>{error}</div>}
@@ -337,21 +343,21 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
               </div>
               {canManage && (
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                  <button type="button" disabled={busy} onClick={() => patchEvent(eventRow, { picks_locked: !eventRow.picks_locked })} style={button}>
+                  <button type="button" disabled={busy} onClick={() => patchEvent(eventRow, { picks_locked: !eventRow.picks_locked })} style={eventButton}>
                     {eventRow.picks_locked ? "Unlock" : "Lock picks"}
                   </button>
-                  <button type="button" disabled={busy} onClick={() => setRebuild({ eventId: eventRow.id, step: 1, typed: "" })} style={button}>Rebuild tiers</button>
-                  <button type="button" disabled={busy} onClick={() => patchEvent(eventRow, { counts: eventRow.counts === false })} style={button}>
+                  <button type="button" disabled={busy} onClick={() => setRebuild({ eventId: eventRow.id, step: 1, typed: "" })} style={eventButton}>Rebuild tiers</button>
+                  <button type="button" disabled={busy} onClick={() => patchEvent(eventRow, { counts: eventRow.counts === false })} style={eventButton}>
                     {eventRow.counts === false ? "Count it" : "Skip this event"}
                   </button>
                   <input aria-label={`${eventRow.name} deadline`} type="datetime-local" defaultValue={localInput(eventRow.pick_deadline)}
                     onBlur={input => patchEvent(eventRow, { pick_deadline: input.target.value ? new Date(input.target.value).toISOString() : null })}
-                    style={{ ...button, color: BILLS_WHITE }} />
+                    style={{ ...eventButton, color: BILLS_WHITE }} />
                 </div>
               )}
             </div>
             {mine.length > 0 && !tierEventStarted(eventRow) && (
-              <div style={{ ...quiet, marginTop: 10 }}>Your card: {mine.sort((a, b) => a.tier - b.tier || a.slot - b.slot).map(row => row.player_name).join(", ")}</div>
+              <div style={{ ...quiet, marginTop: 10 }}>{cardOwnerLabel(subject?.name, editingSelf)}: {mine.sort((a, b) => a.tier - b.tier || a.slot - b.slot).map(row => row.player_name).join(", ")}</div>
             )}
             {tierEventStarted(eventRow) && (
               <div style={{ ...quiet, marginTop: 10 }}>
@@ -377,7 +383,7 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
             )}
             {notes[eventRow.id] && <div style={{ ...quiet, color: "#fbbf24", marginTop: 8 }}>{notes[eventRow.id]}</div>}
             {groups.every(group => group.players.length === 0) && (
-              <button type="button" disabled={busy} onClick={() => onBuild(eventRow)} style={{ ...button, marginTop: 10 }}>Split the field into tiers</button>
+              <button type="button" disabled={busy} onClick={() => onBuild(eventRow)} style={{ ...eventButton, marginTop: 10 }}>Split the field into tiers</button>
             )}
             <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 12 }}>
               {groups.map(group => (
@@ -390,7 +396,7 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
                         <button key={player.player_name} type="button" aria-pressed={selected} disabled={busy || (!open && !canManage)}
                           onClick={() => onGolfer(eventRow, player)}
                           style={{
-                            ...button,
+                            ...eventButton,
                             color: selected ? BILLS_WHITE : "#cbd5e1",
                             borderColor: selected ? BILLS_RED : BORDER,
                             background: selected ? "rgba(198,12,48,0.22)" : "rgba(255,255,255,0.04)",
@@ -450,12 +456,12 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
   }
 }
 
-function Field({ label, value, onChange }) {
+function Field({ label, value, onChange, disabled = false }) {
   return (
     <label style={{ fontSize: 11, color: "#64748b" }}>
       {label}
-      <input aria-label={label} inputMode="numeric" value={value} onChange={event => onChange(event.target.value)}
-        style={{ ...button, display: "block", width: 88, marginTop: 4, color: BILLS_WHITE }} />
+      <input aria-label={label} inputMode="numeric" value={value} disabled={disabled} onChange={event => onChange(event.target.value)}
+        style={{ ...button, display: "block", width: 88, marginTop: 4, color: BILLS_WHITE, opacity: disabled ? 0.55 : 1 }} />
     </label>
   );
 }

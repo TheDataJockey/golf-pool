@@ -1,5 +1,5 @@
 // In-memory stand-in for the tier-pool database functions.
-import { assignTiers, buildTierStandings, defaultTierDeadline, normalizeTierRules, validateTierRules } from "../lib/tierPool.js";
+import { applyTierRuleUpdate, assignTiers, buildTierStandings, defaultTierDeadline, normalizeTierRules } from "../lib/tierPool.js";
 
 export function copyCatalogEvents(store, poolId, season, setKey) {
   const rows = (store.season_event_sets || []).filter(row =>
@@ -100,20 +100,22 @@ export function demoRebuildTierField(store, poolId, eventId, confirmName, profil
 export function demoUpdateTierRules(store, poolId, rules) {
   const pool = (store.pools || []).find(row => same(row.id, poolId));
   if (!pool || pool.pool_type !== "tier") return { data: null, error: { message: "not a tier pool" } };
-  const problem = validateTierRules(rules);
-  if (problem) return { data: null, error: { message: problem } };
-  const next = normalizeTierRules({ ...pool.settings, ...rules });
-  const layoutChanged = next.tier_count !== normalizeTierRules(pool.settings).tier_count
-    || next.picks_per_tier !== normalizeTierRules(pool.settings).picks_per_tier;
-  if (layoutChanged && (store.tier_picks || []).some(row => same(row.pool_id, poolId))) {
-    return { data: null, error: { message: "clear every pick before changing tiers or picks per tier" } };
-  }
-  pool.settings = { ...pool.settings, ...next };
+  const picksExist = (store.tier_picks || []).some(row => same(row.pool_id, poolId));
+  const applied = applyTierRuleUpdate(pool.settings, rules, picksExist);
+  if (applied.error) return { data: null, error: { message: applied.error } };
+  const prev = normalizeTierRules(pool.settings);
+  const layoutChanged = !applied.layoutRefused && (
+    applied.settings.tier_count !== prev.tier_count || applied.settings.picks_per_tier !== prev.picks_per_tier
+  );
+  pool.settings = { ...pool.settings, ...applied.settings };
   if (layoutChanged) {
     const eventIds = new Set((store.tier_pool_events || []).filter(row => same(row.pool_id, poolId)).map(row => String(row.id)));
     store.tier_field_tiers = (store.tier_field_tiers || []).filter(row => !eventIds.has(String(row.pool_event_id)));
   }
-  return { data: pool.settings, error: null };
+  return {
+    data: applied.layoutRefused ? { ...pool.settings, layout_refused: true } : pool.settings,
+    error: null,
+  };
 }
 
 export function demoAddTierEvent(store, poolId, catalogId) {

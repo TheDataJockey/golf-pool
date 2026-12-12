@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { BORDER, BILLS_RED, BILLS_WHITE } from "../lib/constants.js";
 import { parseEmails, sendPoolInvites, summarizeInvites } from "../lib/invites.js";
+import { currentSiteOrigin } from "../lib/accounts.js";
 import { inviteUrl } from "../lib/pools.js";
 
 const inputStyle = {
@@ -56,7 +57,7 @@ export default function CreatePoolWizard({ supabase, onCreated, onCancel }) {
     const row = (mine || []).find(pool => (pool.pool_id || pool.id) === data) || (mine || [])[0];
     const code = row?.invite_code || "";
     setPoolId(data);
-    setLink(code ? inviteUrl("https://baggersgolf.com", code) : "");
+    setLink(code ? inviteUrl(currentSiteOrigin(), code) : "");
     let results = invalid.map(email => ({ email, outcome: "invalid" }));
     if (emails.length) {
       try {
