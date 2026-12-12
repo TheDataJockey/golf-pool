@@ -1,4 +1,4 @@
--- Rolls back 20261212120000_tier_pools.sql.
+-- Rolls back 20261212140000_tier_pools.sql.
 -- Refuses while any tier pool exists, so a live card is not dropped by accident.
 -- Not applied to the live project by this file.
 

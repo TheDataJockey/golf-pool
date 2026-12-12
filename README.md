@@ -294,7 +294,7 @@ show the score and the rank, not the other golfers.
 
 Mookie's Pool is unchanged.
 
-The migration is `supabase/migrations/20261212120000_tier_pools.sql`. It is
+The migration is `supabase/migrations/20261212140000_tier_pools.sql`. It is
 **not** applied to the live project from this repo. Check it on a throwaway
 database:
 
@@ -303,7 +303,7 @@ PGHOST=/var/run/postgresql PGPORT=5432 PGUSER=postgres sh supabase/tests/run-tie
 ```
 
 The last line should be `OK: tier pool checks`. The down script is
-`supabase/rollback/20261212120000_tier_pools_down.sql`. It refuses to run while
+`supabase/rollback/20261212140000_tier_pools_down.sql`. It refuses to run while
 any tier pool exists.
 
 Apply the migration before deploying the app. The new create screen sends the

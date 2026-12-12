@@ -151,7 +151,7 @@ describe("picks and deadlines", () => {
 
 describe("2027 event list", () => {
   const sql = readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), "../../supabase/migrations/20261212120000_tier_pools.sql"),
+    join(dirname(fileURLToPath(import.meta.url)), "../../supabase/migrations/20261212140000_tier_pools.sql"),
     "utf8",
   );
 
