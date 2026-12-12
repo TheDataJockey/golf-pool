@@ -118,6 +118,28 @@ export async function saveWeather(supabase, eventId, waves) {
   await upsertChunks(supabase, "golf_round_weather", rows, "event_id,round_num,wave");
 }
 
+export async function recordCourseMiss(supabase, miss) {
+  const { error } = await supabase.from("golf_course_match_misses").upsert({
+    tour: miss.tour || "pga",
+    datagolf_event_id: miss.eventId,
+    calendar_year: miss.calendarYear,
+    course: miss.course || null,
+    reason: miss.reason,
+    candidates: miss.candidates || null,
+    last_seen_at: new Date().toISOString(),
+  }, { onConflict: "tour,datagolf_event_id,calendar_year" });
+  if (error) throw new Error(error.message);
+}
+
+export async function clearCourseMiss(supabase, miss) {
+  const { error } = await supabase.from("golf_course_match_misses")
+    .delete()
+    .eq("tour", miss.tour || "pga")
+    .eq("datagolf_event_id", miss.eventId)
+    .eq("calendar_year", miss.calendarYear);
+  if (error) throw new Error(error.message);
+}
+
 export async function saveLocation(supabase, row) {
   const { error } = await supabase.from("golf_course_locations").upsert(compact({
     tour: row.tour || "pga",

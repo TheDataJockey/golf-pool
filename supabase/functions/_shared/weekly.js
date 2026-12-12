@@ -9,7 +9,7 @@ import {
   parseRounds,
   resolveWeatherPlace,
 } from "../../../src/lib/golfHistory.js";
-import { savePredictions, saveResults, saveRounds, saveWeather, upsertGolfEvent } from "./saveGolf.js";
+import { clearCourseMiss, recordCourseMiss, savePredictions, saveResults, saveRounds, saveWeather, upsertGolfEvent } from "./saveGolf.js";
 import { fetchArchiveWeather } from "./weather.js";
 
 function resultsFromRounds(rounds) {
@@ -128,6 +128,23 @@ export async function archiveEventExtras(supabase, datagolfGet, event) {
       });
     }
     notes.push(...place.notes);
+    if (place.unmatched) {
+      await recordCourseMiss(supabase, {
+        tour: event.tour,
+        eventId: event.eventId,
+        calendarYear: event.calendarYear,
+        course: place.unmatched.course,
+        reason: place.unmatched.reason,
+        candidates: place.unmatched.candidates,
+      });
+      console.log(`unmatched course: ${place.unmatched.course || "(none)"} ${event.calendarYear} event ${event.eventId}: ${place.unmatched.reason}`);
+    } else if (place.latitude != null) {
+      await clearCourseMiss(supabase, {
+        tour: event.tour,
+        eventId: event.eventId,
+        calendarYear: event.calendarYear,
+      });
+    }
     if (!place.giveUp && place.latitude != null && place.startDate) {
       try {
         const waves = await fetchArchiveWeather(globalThis.fetch.bind(globalThis), place);
@@ -152,12 +169,12 @@ export async function archiveEventExtras(supabase, datagolfGet, event) {
 async function rememberedEvent(supabase, golfEventId) {
   const { data: events, error } = await supabase
     .from("golf_events")
-    .select("course,start_date,end_date")
+    .select("course,start_date,end_date,latitude,longitude")
     .eq("id", golfEventId)
     .limit(1);
   if (error) throw new Error(error.message);
   const saved = events?.[0] || {};
-  if (saved.course) return saved;
+  if (saved.course || saved.latitude != null) return saved;
   const { data: rounds, error: roundError } = await supabase
     .from("golf_round_scores")
     .select("course")
@@ -165,7 +182,21 @@ async function rememberedEvent(supabase, golfEventId) {
     .not("course", "is", null)
     .limit(1);
   if (roundError) throw new Error(roundError.message);
-  return { course: rounds?.[0]?.course || null, start_date: saved.start_date || null, end_date: saved.end_date || null };
+  return {
+    course: rounds?.[0]?.course || null,
+    start_date: saved.start_date || null,
+    end_date: saved.end_date || null,
+    latitude: saved.latitude ?? null,
+    longitude: saved.longitude ?? null,
+  };
+}
+
+async function courseAliases(supabase) {
+  const { data, error } = await supabase
+    .from("golf_course_aliases")
+    .select("alias_name,canonical_name,latitude,longitude");
+  if (error) throw new Error(error.message);
+  return data || [];
 }
 
 async function locationsForEvent(supabase, event) {
@@ -182,11 +213,15 @@ async function resolvePlace(supabase, event, golfEventId, parsedRounds) {
   let course = event.course || parsedRounds?.course || null;
   let startDate = event.startDate || null;
   let endDate = event.endDate || null;
-  if (!course || !startDate) {
+  let latitude = event.latitude ?? null;
+  let longitude = event.longitude ?? null;
+  if (!course || !startDate || latitude == null || longitude == null) {
     const saved = await rememberedEvent(supabase, golfEventId);
     course = course || saved.course || null;
     startDate = startDate || saved.start_date || null;
     endDate = endDate || saved.end_date || null;
+    if (latitude == null) latitude = saved.latitude ?? null;
+    if (longitude == null) longitude = saved.longitude ?? null;
   }
   const notes = [];
   if (!startDate && parsedRounds?.eventCompleted) {
@@ -197,17 +232,18 @@ async function resolvePlace(supabase, event, golfEventId, parsedRounds) {
       notes.push("start date from event completion");
     }
   }
-  const locations = event.latitude == null || event.longitude == null
-    ? await locationsForEvent(supabase, event)
-    : [];
+  const needsLookup = latitude == null || longitude == null;
+  const locations = needsLookup ? await locationsForEvent(supabase, event) : [];
+  const aliases = needsLookup ? await courseAliases(supabase) : [];
   const place = resolveWeatherPlace({
     year: event.calendarYear,
     course,
     startDate,
     endDate,
-    latitude: event.latitude,
-    longitude: event.longitude,
+    latitude,
+    longitude,
     locations,
+    aliases,
   });
   if (place.note) notes.push(place.note);
   const learned = (place.course && place.course !== event.course)
