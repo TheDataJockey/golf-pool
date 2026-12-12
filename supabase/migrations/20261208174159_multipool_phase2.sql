@@ -11,7 +11,7 @@
 -- Expand-style and reversible: nothing is dropped except two unique
 -- constraints on picks (replaced by pool-scoped ones). The legacy
 -- profiles.pools array is kept until the contract step. The matching
--- down script is supabase/rollback/20261208174159_multipool_phase2_down.sql.
+-- down script is supabase/rollback/20261209120000_multipool_phase2_down.sql.
 --
 -- Deploy together with the app release (the app reads profiles/pools).
 -- Safe to re-run only up to the preflight; apply once, record in
