@@ -23,7 +23,7 @@ import {
   redactSecrets,
   selectBackfillScope,
 } from "./golfHistory.js";
-import { runDatagolfGet } from "./datagolfClient.js";
+import { createDatagolfAccess, DATAGOLF_ORIGIN, runDatagolfGet } from "./datagolfClient.js";
 
 describe("datagolf parsing", () => {
   it("treats percent points as probabilities and reads finishes", () => {
@@ -344,5 +344,44 @@ describe("datagolf client", () => {
     });
     expect(calls).toBe(0);
     expect(result.status).toBe(429);
+  });
+
+  it("calls feeds.datagolf.com unless a test swaps the origin", async () => {
+    const calls = [];
+    const fetchImpl = async (url) => {
+      calls.push(String(url));
+      return { status: 200, text: async () => JSON.stringify({ field: [{ player_name: "A" }] }) };
+    };
+    const supabase = fakeSupabase();
+    const live = await runDatagolfGet({
+      supabase, path: "/field-updates", params: { tour: "pga" }, key: "k",
+      sleepImpl: async () => {}, fetchImpl,
+    });
+    expect(live.ok).toBe(true);
+    expect(calls[0].startsWith(`${DATAGOLF_ORIGIN}/field-updates`)).toBe(true);
+
+    const swapped = createDatagolfAccess({
+      supabase, key: "k", sleepImpl: async () => {}, fetchImpl,
+      baseUrl: "https://feeds.datagolf.test",
+    });
+    await swapped.get("/field-updates", { tour: "pga" });
+    expect(calls[1].startsWith("https://feeds.datagolf.test/field-updates")).toBe(true);
+    expect(calls[1]).not.toContain("feeds.datagolf.com");
+  });
+
+  it("does not send the key when the origin is not a bare https host", async () => {
+    let calls = 0;
+    const result = await runDatagolfGet({
+      supabase: fakeSupabase(),
+      path: "/field-updates",
+      key: "super-secret-key",
+      baseUrl: "http://feeds.datagolf.com",
+      sleepImpl: async () => {},
+      fetchImpl: async () => { calls += 1; return { status: 200, text: async () => "{}" }; },
+    });
+    expect(calls).toBe(0);
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe("bad datagolf origin");
+    expect(JSON.stringify(result)).not.toContain("super-secret-key");
   });
 });

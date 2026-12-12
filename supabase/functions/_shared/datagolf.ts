@@ -1,6 +1,8 @@
 // Every DataGolf call goes through here: budget, retry, poll log, no key in logs.
+// The origin is feeds.datagolf.com. Swap it by constructing createDatagolfAccess
+// with another https origin — request handlers never choose the host.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { runDatagolfGet } from "../../../src/lib/datagolfClient.js";
+import { createDatagolfAccess, DATAGOLF_ORIGIN } from "../../../src/lib/datagolfClient.js";
 
 export function serviceClient() {
   const url = Deno.env.get("SUPABASE_URL");
@@ -15,16 +17,14 @@ export function datagolfGet(
   params: Record<string, string | number | null | undefined> = {},
   meta: { eventId?: number | null; year?: number | null } = {},
 ) {
-  return runDatagolfGet({
+  const access = createDatagolfAccess({
     supabase,
-    path,
-    params,
     key: Deno.env.get("DATAGOLF_API_KEY") ?? "",
     fetchImpl: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init),
     sleepImpl: (ms: number) => new Promise(resolve => setTimeout(resolve, ms)),
-    eventId: meta.eventId ?? null,
-    year: meta.year ?? null,
+    baseUrl: DATAGOLF_ORIGIN,
   });
+  return access.get(path, params, meta);
 }
 
 export async function claimJob(supabase: ReturnType<typeof serviceClient>, job: string, freshSeconds: number) {

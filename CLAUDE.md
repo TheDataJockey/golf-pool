@@ -76,7 +76,7 @@ Admin Picks and Admin Members show for a commissioner of the current pool, or fo
 
 Deno functions, each with its own `deno.json` and `.npmrc`, deployed independently of the Vite app (not built by `npm run build`):
 - `get-field` — pulls the current tournament field + OWGR rankings from the Datagolf API, upserts into `weekly_field`. Fully implemented.
-- `get-live-positions` — the file in this repo is still the unmodified template. The live project has a real implementation that writes `weekly_field` and `picks.finish_position` with the service role. `App.jsx` polls it every 60s while Mookie's Pool is open.
+- `get-live-positions` — writes `weekly_field` and `picks.finish_position` with the service role. `verify_jwt` is on, and the function rejects the public anon key. Cron job `refresh-live-positions` calls it. Open Mookie's Pool tabs re-read `weekly_field` and do not call it.
 - `send-pick-request` — for the next open event, emails each active member of each active pool where that event counts. One message per pool, link `/pick?bagger=<id>&week=<n>&pool=<slug>`. Deploying it is a rollout step, not something this PR does.
 - `send-weekly-results` — still the unmodified template, and still single-pool. A TODO in the file says so.
 - `sync-earnings` and `sync-schedule` — production earnings jobs, copied into the repo. They use the service role, which the pick trigger treats as a trusted writer.
