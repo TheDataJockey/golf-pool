@@ -1,20 +1,26 @@
 # DataGolf history — what Kyle runs
 
-Nothing in this change was applied to the live Supabase project or to production. The steps below are the whole rollout.
+Checked read-only against project `iijfldracspwgezcwhtg` on 12 Dec 2026. This pull request does not apply SQL, deploy a function, change a secret, or edit cron.
 
-## Migration filenames already on the live database
+## Migration history (verified, do not repair the live database)
 
-The live `schema_migrations` versions do not match the old filenames. This branch renames the files so `supabase db push` will not try to run them again.
+`supabase_migrations.schema_migrations` has exactly these versions and no others. Four of the five files already matched the stored statement byte for byte. The fifth matched after the comment restore described below.
 
-| Live version (already applied) | File now |
-| --- | --- |
-| `20261208140029` phase0_security | `supabase/migrations/20261208140029_phase0_security.sql` |
-| `20261208174159` multipool_phase2 | `supabase/migrations/20261208174159_multipool_phase2.sql` |
-| `20261209001406` open_pool_creation | `supabase/migrations/20261209001406_open_pool_creation.sql` |
+| Version | Name | File |
+| --- | --- | --- |
+| `20261208140029` | phase0_security | `supabase/migrations/20261208140029_phase0_security.sql` |
+| `20261208174159` | multipool_phase2 | `supabase/migrations/20261208174159_multipool_phase2.sql` |
+| `20261209001406` | open_pool_creation | `supabase/migrations/20261209001406_open_pool_creation.sql` |
+| `20261210150000` | golf_history | `supabase/migrations/20261210150000_golf_history.sql` |
+| `20261210150100` | pool_season_history | `supabase/migrations/20261210150100_pool_season_history.sql` |
 
-Do not run those three files again. The open-pool file still has an old header line that says "Not applied". That line is stale. The live database already has that version.
+Do not run `migration repair` on the live project. Do not re-apply these files. `supabase db push` from this repo only sends a migration whose version is not in that list.
 
-A local database that was migrated under the old filenames needs its history rewritten before `db push`:
+`20261209001406_open_pool_creation.sql` still contains the sentence "Not applied to the live project by this file." That sentence is part of the statement that was applied. Leave the file alone. Editing it would make the repo differ from the live history.
+
+`20261208174159_multipool_phase2.sql` had been edited after it was applied. The only difference was the comment that names the down script: the live statement says `supabase/rollback/20261209120000_multipool_phase2_down.sql`, and git had been updated to `20261208174159`. No executable SQL differed. This PR puts that comment back so the file matches the stored statement. The down script in this repo is still `supabase/rollback/20261208174159_multipool_phase2_down.sql`. Do not run either down script against the live database.
+
+A local database that was migrated under the old filenames needs its history rewritten before `db push`. That repair is local only:
 
 ```sh
 supabase migration repair --status reverted 20261208143000
@@ -27,24 +33,22 @@ supabase migration repair --status applied 20261209001406
 
 The live project does not need `migration repair`.
 
-## New migrations
+## Migrations already on the live database
 
-Apply these two, in order, on the live database when you are ready. They do not call DataGolf.
+`golf_history` and `pool_season_history` are already recorded. Do not run them again. The season-history file replaces that year's snapshot if it is applied a second time.
 
-```sh
-supabase db push
-```
+There is no new migration in this pull request.
 
-Or run the files in the SQL editor:
+## Ship this pull request
 
-1. `supabase/migrations/20261210150000_golf_history.sql`
-2. `supabase/migrations/20261210150100_pool_season_history.sql`
-
-The second file snapshots 2026 standings and picks for every pool that already has 2026 picks. It skips events the pool marked as not counting. Running it again replaces that snapshot.
+1. Deploy `get-live-positions` only. Leave `verify_jwt` on, which is what `supabase/config.toml` already says.
+2. Do not apply SQL, do not run `migration repair` on the live project, do not change Vault or cron, and do not run the backfill.
+3. On the next live tournament, confirm job 16 is not answered with 401. The two shapes are under `get-live-positions` below.
+4. Deploy the web app only if the production build still invokes `get-live-positions`. The app in this repo re-reads `weekly_field`.
 
 ## Deploy functions
 
-Deploy these with `verify_jwt` on (that is how `supabase/config.toml` is set):
+The list in this section is the earlier history rollout. This pull request deploys `get-live-positions` only. Those earlier deploys used `verify_jwt` on (that is how `supabase/config.toml` is set):
 
 - `get-field`
 - `get-live-positions`
@@ -54,9 +58,18 @@ Deploy these with `verify_jwt` on (that is how `supabase/config.toml` is set):
 
 Do not deploy `send-tag-notification` or `send-admin-notification` from this repo.
 
-`get-live-positions` has `verify_jwt` on. The browser does not call it. The live cron sends the `sb_secret_` key from Vault in `Authorization`. That key passes `verify_jwt`. An earlier version of this note said the legacy service-role JWT was required and that a secret key would 401. That was wrong. Do not paste the key into git, and do not replace the Vault secret with the legacy JWT.
+`get-live-positions` has `verify_jwt` on. The browser does not call it. Open Mookie's Pool tabs re-read `weekly_field`. The function also refuses a bearer that is not exactly `SUPABASE_SERVICE_ROLE_KEY` or a value in `SUPABASE_SECRET_KEYS`, before it claims a refresh or calls DataGolf. The public anon key is in that refused set. A refused call is `401` with `{ "error": "not authorized" }` and does not touch the database.
 
-Suggested cron. `project_url` and the Vault secret that holds the `sb_secret_` key must already exist (job 17 uses that secret today):
+The live cron job `refresh-live-positions` (job 16) is already scheduled `*/5 11-23 * * 4,5,6,0`. It sends Vault secret `edge_cron_key` as `Authorization: Bearer`. That secret is an `sb_secret_` key (the name and the key type were checked; the value was not printed). Do not reschedule the job and do not paste the key into git. While no tournament is on, the job's `where exists` matches nothing. On 11 Dec 2026 those runs succeeded with `0 rows` and did not call the function, so this check did not see a live HTTP status.
+
+Supabase's current docs say `verify_jwt` only accepts a JWT, and an `sb_secret_` key in `Authorization` fails before the function runs. An earlier note in this file said that key passes. Those disagree, and there was no live call to settle it. After you deploy `get-live-positions`, the next live round is the check:
+
+- `{ "error": "not authorized" }` means the request reached this function and the bearer did not match an injected secret. `edge_cron_key` has to be one of the project's secret keys, which the platform injects as `SUPABASE_SECRET_KEYS`. Do not copy the value into a file.
+- A platform `Invalid JWT` that never enters the function means the gateway rejected the non-JWT secret. Keep `verify_jwt` on. Point the cron bearer at the legacy service-role JWT through Vault (the function accepts it because that JWT is `SUPABASE_SERVICE_ROLE_KEY`). Do not put the key in SQL text or in git.
+
+CORS allows `https://baggersgolf.com`, `https://baggers-golf-demo.vercel.app`, and `http` or `https` on `localhost` and `127.0.0.1`. Any other origin gets no `Access-Control-Allow-Origin`. OPTIONS is answered in the function before the auth check. The app does not call this function from the browser. If the platform starts rejecting OPTIONS before the function runs, that does not affect the cron or the open tabs.
+
+The live job already has this shape. It is here so the bearer name is visible. Do not run it again:
 
 ```sql
 select cron.unschedule('refresh-live-positions');
@@ -69,7 +82,7 @@ select cron.schedule(
            || '/functions/v1/get-live-positions',
     headers := jsonb_build_object(
       'Content-Type', 'application/json',
-      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'sb_secret')
+      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'edge_cron_key')
     ),
     body := '{}'::jsonb
   )
@@ -82,11 +95,11 @@ select cron.schedule(
 );
 ```
 
-Do not run that `cron.schedule` again if `refresh-live-positions` is already working. The block shows the shape of the job. The Vault name in it has to be the row that stores the `sb_secret_` key.
+Do not run that `cron.schedule` again. Job 16 is already that job, and it already reads `edge_cron_key`. The block shows the shape that is live. In the SQL above, `edge_cron_key` is the Vault name, not the key.
 
 That is every 5 minutes from 11:00 to 23:59 UTC, Thursday through Sunday, and only when a pool event is actually on. Six DataGolf calls per run is about 1.2 calls a minute. The function also returns immediately when no round is live, and it skips DataGolf when a refresh already landed in the last 3 minutes.
 
-Point `get-field`, `sync-earnings`, and `sync-schedule` at that same Vault secret. The bearer is the `sb_secret_` key, not the legacy JWT. In the SQL above, `sb_secret` is the Vault name — use the name already stored for the live cron if it differs. `get-field` returns before DataGolf unless an event is live or starts within 4 days. `sync-earnings` and `sync-schedule` return before DataGolf unless an event ended in the last 14 days.
+Jobs 8, 9, 10, 14, and 15 already call `get-field` and `sync-earnings` with the same `edge_cron_key` bearer. Leave them. `get-field` returns before DataGolf unless an event is live or starts within 4 days. `sync-earnings` and `sync-schedule` return before DataGolf unless an event ended in the last 14 days. Those three still accept any JWT the gateway accepts, including the public anon key. They are not called from the browser. `datagolf_reserve` stops every DataGolf caller, including them, at 40 requests in a rolling minute (DataGolf suspends the key for 5 minutes at 45). A follow-up can put the same service-secret check on them. This PR does not, so a mistake in that check cannot stop Monday's field or earnings jobs.
 
 Then deploy the web app so open Mookie's Pool tabs stop calling `get-live-positions` and only re-read `weekly_field`.
 
@@ -100,11 +113,11 @@ SUPABASE_SERVICE_ROLE_KEY='the sb_secret_ key' \
 node scripts/backfill-golf-history.mjs
 ```
 
-The bearer can be the `sb_secret_` key. It passes `verify_jwt`. The script never prints the key. It prints the discovered event count and the call estimate, then repeats until the queue is empty. It is safe to stop and run again.
+The script never prints the key. It prints the discovered event count and the call estimate, then repeats until the queue is empty. It is safe to stop and run again. Whether an `sb_secret_` bearer passes `verify_jwt` is the open question in the `get-live-positions` section above. This pull request does not run the backfill.
 
 ## Follow-up deploy
 
-Redeploy these so the duplicate-row fix, the 2024–2026 coordinates, the weather fallback, and the OPTIONS preflight are what is live. Keep `verify_jwt` on.
+This list is the earlier history deploy, not the ship list for this pull request. This pull request deploys `get-live-positions` only. The functions below were the set to redeploy so the duplicate-row fix, the 2024–2026 coordinates, the weather fallback, and the OPTIONS preflight are what is live. Keep `verify_jwt` on.
 
 - `backfill-golf-history`
 - `get-field`
@@ -231,7 +244,9 @@ Signup, password-reset, and magic-link mail are sent by Supabase Auth, not those
 
 ## Risks
 
-- The live cron already sends the `sb_secret_` key and that passes `verify_jwt`. Replacing it with the legacy service-role JWT is not required. Do not leave job 17 running after the queue is empty.
+- Job 16 already sends Vault `edge_cron_key` (`sb_secret_`) as the bearer, with `verify_jwt` on. Supabase's docs say that header fails the gateway check. This repo cannot confirm that from a live call: on 11 Dec 2026 the job returned `0 rows` because no tournament was on. Deploying `get-live-positions` from this PR does not change the cron. If the next live round 401s, use the two shapes in the ship section. Do not paste the key into git. Do not leave a backfill cron running after its queue is empty.
+- `get-field`, `sync-earnings`, `sync-schedule`, and `backfill-golf-history` still accept the public anon JWT. They are not called from the browser. `datagolf_reserve` stops all of them at 40 requests a minute, under DataGolf's 45-per-minute suspension.
+- The multipool migration file was restored to the statement stored on the live database. That edit does not run. Do not change the applied files again, and do not repair the live history.
 - Duplicate players collapse to one row per conflict key. Two different people who share a DataGolf name would keep the fuller row. That is the same unique key the tables already have.
 - A same-course fallback copies lat/long from 2024–2026 only when the normalized course name is equal. A renamed course, or a name that does not match after the city suffix is stripped, is skipped. A course that moved but kept the same name would reuse the later point. Another year's dates are not used. When the only date is `event_completed`, the start is treated as three days earlier (Thursday–Sunday). A weather-only re-run of an older event spends one extra rounds call to read that date.
 - The first resumed backfill call spends up to three `get-schedule` requests (2024–2026) before it continues the queue. A 400 is recorded and not retried until the `schedule-locations` row is deleted.

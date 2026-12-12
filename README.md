@@ -270,7 +270,7 @@ A few small server-side functions live in `supabase/functions/`, deployed separa
 web app (they're not part of `npm run build`):
 
 - `get-field` — pulls the current tournament field + world rankings from the Datagolf API
-- `get-live-positions` — refreshes live leaderboard positions during a tournament. The copy in this repo is still the empty starter function; the live project has the real one.
+- `get-live-positions` — refreshes live leaderboard positions during a tournament. Cron calls it. The browser re-reads `weekly_field` and does not call it. The public anon key is rejected.
 - `send-pick-request` — one pick-request email per active pool for the next open event
 - `send-weekly-results` — (not yet implemented; still single-pool)
 - `sync-earnings` — writes official earnings and finishes onto picks after an event
