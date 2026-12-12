@@ -149,6 +149,9 @@ describe("routing", () => {
   it("sends /pick and /pick/ to the pick page and leaves other pick-like paths in the app", () => {
     expect(resolveRoute("/pick").kind).toBe("pick");
     expect(resolveRoute("/pick/").kind).toBe("pick");
+    expect(resolveRoute("/reminders/off").kind).toBe("reminders");
+    expect(resolveRoute("/reminders/off/").kind).toBe("reminders");
+    expect(resolveRoute("/reminders/office").kind).toBe("app");
     expect(resolveRoute("/my-pickle").kind).toBe("app");
     expect(resolveRoute("/join/pickens", "#access_token=x&type=signup").fromSignup).toBe(true);
     expect(resolveRoute("/join/pickens", "#access_token=x&type=recovery").fromSignup).toBe(false);

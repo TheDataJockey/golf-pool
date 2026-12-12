@@ -45,7 +45,8 @@ select
   pl.id as pool_id, pl.name, pl.slug, pl.season, pl.pool_type, pl.status as pool_status,
   m.role, m.status as membership_status,
   case when m.role = 'commissioner' and m.status = 'active' then pl.invite_code end as invite_code,
-  pl.invite_enabled
+  pl.invite_enabled,
+  pl.pick_reminders_enabled
 from public.pool_memberships m
 join public.pools pl on pl.id = m.pool_id
 where m.profile_id = private.my_profile_id()

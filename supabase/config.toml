@@ -81,6 +81,22 @@ verify_jwt = true
 import_map = "./functions/send-pool-invites/deno.json"
 entrypoint = "./functions/send-pool-invites/index.ts"
 
+# Pick reminders. Deploy by hand. This file does not schedule the job.
+# The function sends nothing until private.pool_limits.pick_reminders_enabled is true.
+[functions.send-pick-reminders]
+enabled = true
+verify_jwt = true
+import_map = "./functions/send-pick-reminders/deno.json"
+entrypoint = "./functions/send-pick-reminders/index.ts"
+
+# Mail clients POST the one-click unsubscribe with no login.
+# The handler only turns reminders off for a matching token.
+[functions.unsubscribe-pick-reminders]
+enabled = true
+verify_jwt = false
+import_map = "./functions/unsubscribe-pick-reminders/deno.json"
+entrypoint = "./functions/unsubscribe-pick-reminders/index.ts"
+
 # Local only. The live project's auth templates are changed in the dashboard.
 [auth.email.template.confirmation]
 subject = "Confirm your Baggers account"

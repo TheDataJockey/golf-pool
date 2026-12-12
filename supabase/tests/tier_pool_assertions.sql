@@ -65,6 +65,17 @@ insert into _made values ('maj', public.create_pool('Majors 2027', 2027, 'majors
 insert into _made values ('sea', public.create_pool('Tuesday Night', 2026));
 select public._assert((select pool_type from public.pools where id = (select id from _made where kind = 'sig')) = 'tier', 'signature pool is a tier pool');
 select public._assert((select settings ->> 'event_set' from public.pools where id = (select id from _made where kind = 'sig')) = 'signature', 'event set is signature');
+select public._assert(
+  (select pick_reminders_enabled from public.v_my_pools where pool_id = (select id from _made where kind = 'maj')) = false,
+  'the pool list still has the reminder switch');
+select public._assert(
+  (select settings ->> 'score_mode' from public.v_my_pools where pool_id = (select id from _made where kind = 'maj')) = 'finish',
+  'the pool list also has the tier settings');
+select public._assert((select pick_reminders from public.my_profile) = true, 'my profile still has the reminder preference');
+select public.update_pool((select id from _made where kind = 'maj'), null, null, null, null, false, true);
+select public._assert(
+  (select pick_reminders_enabled from public.v_my_pools where pool_id = (select id from _made where kind = 'maj')) = true,
+  'update_pool still takes the reminder switch');
 select public._assert((select settings ->> 'scores_that_count' from public.pools where id = (select id from _made where kind = 'maj')) = '4', 'best 4 is the default');
 select public._assert((select count(*) from public.tier_pool_events where pool_id = (select id from _made where kind = 'sig')) = 9, 'signature pool copies nine events');
 select public._assert((select count(*) from public.tier_pool_events where pool_id = (select id from _made where kind = 'maj')) = 4, 'majors pool copies four events');

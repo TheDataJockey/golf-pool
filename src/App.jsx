@@ -906,6 +906,10 @@ export default function App() {
             m={m}
             currentPool={currentPool}
             poolEvents={seasonEvents}
+            onPoolPatch={patch => {
+              setCurrentPool(prev => prev ? { ...prev, ...patch } : prev);
+              setPools(list => list.map(pool => pool.id === currentPool?.id ? { ...pool, ...patch } : pool));
+            }}
           />
         )}
 
@@ -933,6 +937,10 @@ export default function App() {
             setEmojiAvatar={setEmojiAvatar}
             setLoggedInMember={setLoggedInMember}
             setContestMembers={setContestMembers}
+            onRemindersChange={enabled => {
+              setMyProfile(prev => prev ? { ...prev, pick_reminders: enabled } : prev);
+              setLoggedInBagger(prev => prev ? { ...prev, pick_reminders: enabled } : prev);
+            }}
           />
         )}
       </div>

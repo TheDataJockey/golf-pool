@@ -964,7 +964,8 @@ create policy tier_picks_manage on public.tier_picks
   using ((select private.can_manage_pool(pool_id)))
   with check ((select private.can_manage_pool(pool_id)));
 
--- Settings travel with the pool list so the screen knows the event set.
+-- Same columns as 20261212130000_pick_reminders.sql, plus settings.
+-- my_profile and update_pool(…, p_pick_reminders) stay as that migration left them.
 create or replace view public.v_my_pools
 with (security_barrier = true, security_invoker = false) as
 select
@@ -978,6 +979,7 @@ select
   m.status as membership_status,
   case when m.role = 'commissioner' and m.status = 'active' then pl.invite_code end as invite_code,
   pl.invite_enabled,
+  pl.pick_reminders_enabled,
   pl.settings
 from public.pool_memberships m
 join public.pools pl on pl.id = m.pool_id

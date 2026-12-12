@@ -130,7 +130,11 @@ function initialStore() {
       can_create_pools: false,
       pools: [],
       created_at: "2026-05-19T15:00:00.000Z",
-    }]),
+    }]).map(row => ({
+      ...row,
+      pick_reminders: row.pick_reminders !== false,
+      pick_reminder_token: row.pick_reminder_token || row.id,
+    })),
     pools: clone(poolRows).concat(tier.pools),
     pool_memberships: clone(membershipRows).concat(tier.pool_memberships),
     pool_tournaments: clone(poolTournamentRows),
@@ -320,6 +324,7 @@ class Query {
         is_platform_admin: !!person.is_platform_admin,
         can_create_pools: !!person.can_create_pools,
         created_at: person.created_at,
+        pick_reminders: person.pick_reminders !== false,
       }];
     }
     if (this.table === "v_my_pools") {
@@ -341,6 +346,7 @@ class Query {
             membership_status: row.status,
             invite_code: row.role === "commissioner" && row.status === "active" ? pool.invite_code : null,
             invite_enabled: pool.invite_enabled,
+            pick_reminders_enabled: pool.pick_reminders_enabled === true,
             settings: pool.settings || {},
           };
         })
@@ -797,6 +803,19 @@ export function createDemoClient() {
     async rpc(fn, args = {}) {
       const email = authState.session?.user?.email?.toLowerCase() || "";
       const me = store.profiles.find(row => row.email.toLowerCase() === email) || null;
+      if (fn === "unsubscribe_pick_reminders") {
+        const person = store.profiles.find(row => row.pick_reminder_token === args.p_token || row.id === args.p_token);
+        if (!person) return { data: "unknown", error: null };
+        if (person.pick_reminders === false) return { data: "already", error: null };
+        person.pick_reminders = false;
+        return { data: "unsubscribed", error: null };
+      }
+      if (fn === "set_pick_reminders") {
+        if (!me) return { data: null, error: { message: "sign in first" } };
+        if (typeof args.p_enabled !== "boolean") return { data: null, error: { message: "choose on or off" } };
+        me.pick_reminders = args.p_enabled;
+        return { data: null, error: null };
+      }
       if (fn === "claim_profile") {
         if (!me) return { data: null, error: { message: "sign in first" } };
         return { data: me.id, error: null };
@@ -824,6 +843,7 @@ export function createDemoClient() {
           owner_id: me.id,
           invite_code: id.replace(/-/g, "").slice(0, 16),
           invite_enabled: true,
+          pick_reminders_enabled: false,
           settings: tier ? { event_set: requested, tier_count: 6, picks_per_tier: 1, scores_that_count: 4, tiebreaker: "next_best", score_mode: "finish" } : {},
         });
         store.pool_memberships.push({
@@ -917,6 +937,7 @@ export function createDemoClient() {
         const pool = store.pools.find(item => item.id === args.p_pool);
         if (!pool) return { data: null, error: { message: "pool not found" } };
         if (args.p_invite_enabled != null) pool.invite_enabled = args.p_invite_enabled;
+        if (args.p_pick_reminders != null) pool.pick_reminders_enabled = args.p_pick_reminders;
         if (args.p_rotate_code) pool.invite_code = `demo${Date.now().toString(16)}`;
         if (args.p_name) pool.name = args.p_name;
         return { data: null, error: null };
