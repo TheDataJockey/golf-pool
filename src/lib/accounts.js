@@ -10,6 +10,8 @@
 // with the saved name -> a saved invite code joins the pool.
 // ============================================================
 
+import { publicErrorMessage } from "./publicCopy.js";
+
 export const SITE_URL = "https://baggersgolf.com";
 
 // The invite link should match the site the person is actually on,
@@ -65,12 +67,12 @@ export function interpretSignUp({ data, error } = {}) {
       return { kind: "exists", message: "That email already has an account." };
     }
     if (code === "weak_password" || /password.*(weak|short|at least|characters|easy|pwned|compromised)/i.test(text)) {
-      return { kind: "weak", message: text || `Pick a stronger password (at least ${MIN_PASSWORD} characters).` };
+      return { kind: "weak", message: publicErrorMessage(text, `Pick a stronger password (at least ${MIN_PASSWORD} characters).`) };
     }
     if (error.status === 429 || code === "over_email_send_rate_limit" || code === "over_request_rate_limit" || /rate limit/i.test(text)) {
       return { kind: "rate", message: "Too many sign-up emails right now. Wait a few minutes and try again." };
     }
-    return { kind: "error", message: text || "Couldn't create the account. Try again." };
+    return { kind: "error", message: publicErrorMessage(text, "Couldn't create the account. Try again.") };
   }
   // With email confirmation on, Supabase answers "ok" for an address that already
   // has an account, but the returned user has no identities. Treat that as exists.

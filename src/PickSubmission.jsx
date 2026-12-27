@@ -21,6 +21,7 @@ import { supabase } from "./supabase.js";
 import { BILLS_RED, BILLS_WHITE, BG, BORDER } from "./lib/constants.js";
 import { DemoBanner, DemoSignIn } from "./demo/DemoChrome.jsx";
 import { isCommissioner, normalizePool, selectCurrentPick, selectPoolPicks, slugFromUrl, upsertPick } from "./lib/pools.js";
+import { publicErrorMessage } from "./lib/publicCopy.js";
 
 export default function PickSubmission() {
   // Who's picking, and for which tournament — filled in by loadData below
@@ -165,7 +166,7 @@ export default function PickSubmission() {
       password: authPassword,
     });
     if (error) {
-      setAuthError(error.message);
+      setAuthError(publicErrorMessage(error.message, "Couldn't sign in. Please try again."));
       return;
     }
     setSessionEmail(data.user?.email?.toLowerCase() || null);
@@ -349,7 +350,7 @@ export default function PickSubmission() {
                 onEnter={async (nextEmail) => {
                   setAuthError("");
                   const { data, error } = await supabase.auth.signInWithPassword({ email: nextEmail, password: "demo" });
-                  if (error) { setAuthError(error.message); return; }
+                  if (error) { setAuthError(publicErrorMessage(error.message, "Couldn't sign in. Please try again.")); return; }
                   setSessionEmail(data.user?.email?.toLowerCase() || null);
                   const params = new URLSearchParams(window.location.search);
                   await loadData(params.get("bagger"), params.get("week"), slugFromUrl(window.location.search));

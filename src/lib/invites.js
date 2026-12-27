@@ -1,5 +1,7 @@
 // Caps and email parsing for pool invites. The database enforces the
 // same numbers (private.pool_limits). Change both together.
+import { publicErrorMessage } from "./publicCopy.js";
+
 export const MAX_MEMBERS_PER_POOL = 100;
 export const MAX_POOLS_PER_USER = 20;
 export const MAX_INVITES_PER_DAY = 50;
@@ -53,7 +55,7 @@ export async function sendPoolInvites(supabase, poolId, emails) {
   if (!list.length) return [];
   if (import.meta.env.VITE_DEMO_MODE === "true") {
     const { data, error } = await supabase.rpc("prepare_pool_invites", { p_pool: poolId, p_emails: list });
-    if (error) throw new Error(error.message || "Could not save invites");
+    if (error) throw new Error(publicErrorMessage(error.message, "Could not save invites"));
     return Array.isArray(data) ? data : [];
   }
   const { data, error } = await supabase.functions.invoke("send-pool-invites", {
@@ -65,8 +67,8 @@ export async function sendPoolInvites(supabase, poolId, emails) {
       const body = await error.context?.json?.();
       if (body?.error) message = body.error;
     } catch { /* the function body wasn't JSON */ }
-    throw new Error(message);
+    throw new Error(publicErrorMessage(message, "Could not send invites"));
   }
-  if (data?.error) throw new Error(data.error);
+  if (data?.error) throw new Error(publicErrorMessage(data.error, "Could not send invites"));
   return data?.results || [];
 }

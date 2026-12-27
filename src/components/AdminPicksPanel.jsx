@@ -15,6 +15,7 @@
 // ============================================================
 import { useState } from "react";
 import { BORDER, BILLS_RED, BILLS_WHITE } from "../lib/constants.js";
+import { publicErrorMessage } from "../lib/publicCopy.js";
 import { upsertPick } from "../lib/pools.js";
 import Avatar from "./Avatar.jsx";
 
@@ -74,7 +75,7 @@ export default function AdminPicksPanel({ tournament, baggers, picks, field, cur
       setSavedMsg(`✅ ${selectedBagger.name}'s pick saved: ${adminSelected}`);
       setAdminSelected("");
     } else {
-      setSavedMsg(`❌ Error: ${error.message}`);
+      setSavedMsg(`❌ Error: ${publicErrorMessage(error.message)}`);
     }
     setSaving(false);
   }

@@ -128,15 +128,9 @@ export default function MookiesPool({ tournaments, contestMembers, contestPicks,
       .update({ contest_scoring_method: method })
       .eq("id", activeTournament.id)
       .select();
-    if (error) {
-      // Most likely cause: the contest_scoring_method column doesn't exist
-      // in Supabase yet — see README.md for the one-time ALTER TABLE to run.
-      alert("Couldn't update scoring method: " + error.message);
-    } else if (!data || data.length === 0) {
-      // The write "succeeded" but changed nothing — almost always a Row
-      // Level Security policy silently blocking UPDATE on this table for
-      // the logged-in user's role. See README.md for the policy to add.
-      alert("The scoring method didn't save — Supabase silently blocked the update (likely a Row Level Security policy). See README.md for the fix.");
+    if (error || !data || data.length === 0) {
+      // Keep the commissioner-facing copy free of database and repo details.
+      alert("The scoring method didn't save. Please try again.");
     } else {
       await fetchData();
     }

@@ -485,7 +485,7 @@ class Query {
 
   denyWrite(row, existing) {
     if (this.table === "tier_picks") return this.guardTierPick(row, existing);
-    if (this.table === "tier_field_tiers") return "tiers are built from DataGolf odds";
+    if (this.table === "tier_field_tiers") return "tiers are built from win odds";
     if (this.table === "tier_pool_events") {
       const poolId = row?.pool_id || existing?.pool_id;
       if (this.isPlatformAdmin() || this.isCommissionerOf(poolId)) return null;

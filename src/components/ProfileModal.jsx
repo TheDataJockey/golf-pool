@@ -14,6 +14,7 @@
 // ============================================================
 import { useState, useEffect } from "react";
 import { BORDER, BILLS_RED, BILLS_WHITE } from "../lib/constants.js";
+import { publicErrorMessage } from "../lib/publicCopy.js";
 import Avatar from "./Avatar.jsx";
 
 const EQUIPMENT_BRANDS = ["Titleist","TaylorMade","Callaway","Ping","Cobra","Cleveland","Mizuno","Srixon","Wilson","PXG","Honma","Ben Hogan","Tour Edge","Adams","Bridgestone","Acushnet","Other"];
@@ -58,7 +59,7 @@ export default function ProfileModal({
     setReminderSaving(true);
     const { error } = await supabase.rpc("set_pick_reminders", { p_enabled: enabled });
     setReminderSaving(false);
-    if (error) { alert(error.message); return; }
+    if (error) { alert(publicErrorMessage(error.message)); return; }
     setProfileData(prev => ({ ...prev, pick_reminders: enabled }));
     onRemindersChange?.(enabled);
   }
@@ -85,7 +86,7 @@ export default function ProfileModal({
         custom_weather:      profileData.custom_weather,
       }).eq("id", loggedInBagger?.id);
       if (!error) { await fetchData(); setProfileSaving(false); onClose(); }
-      else { alert("Error saving profile: " + error.message); setProfileSaving(false); }
+      else { alert("Error saving profile: " + publicErrorMessage(error.message)); setProfileSaving(false); }
     } else if (loggedInMember) {
       const { error } = await supabase.from("contest_members").update({
         name:                profileData.name,
@@ -109,7 +110,7 @@ export default function ProfileModal({
         custom_weather:      profileData.custom_weather,
       }).eq("id", loggedInMember.id);
       if (!error) { await fetchData(); setProfileSaving(false); onClose(); }
-      else { alert("Error saving profile: " + error.message); setProfileSaving(false); }
+      else { alert("Error saving profile: " + publicErrorMessage(error.message)); setProfileSaving(false); }
     }
   }
 

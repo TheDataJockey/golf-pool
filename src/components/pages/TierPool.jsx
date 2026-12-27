@@ -17,6 +17,7 @@ import {
   tierSetLabel,
   validateTierRules,
 } from "../../lib/tierPool.js";
+import { publicErrorMessage } from "../../lib/publicCopy.js";
 
 const card = {
   background: "rgba(0,51,141,0.08)",
@@ -73,7 +74,7 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
       for (const event of nextEvents) {
         if (!event.counts || have.has(String(event.id))) continue;
         const built = await supabase.rpc("build_tier_field", { p_pool: pool.id, p_event: event.id });
-        if (built.error) buildNotes[event.id] = built.error.message;
+        if (built.error) buildNotes[event.id] = publicErrorMessage(built.error.message);
       }
       if (Object.keys(buildNotes).length || nextEvents.some(event => !have.has(String(event.id)))) {
         const again = await supabase.from("tier_field_tiers").select("*").eq("pool_id", pool.id);
@@ -88,7 +89,7 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
       setStandings(standingRes.data || []);
       setCatalog(catalogRes.data || []);
       setNotes(buildNotes);
-      setError(poolRow.error?.message || eventRes.error?.message || standingRes.error?.message || "");
+      setError(publicErrorMessage(poolRow.error?.message || eventRes.error?.message || standingRes.error?.message || "", ""));
       setLoading(false);
     }
     load();
@@ -112,7 +113,7 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
     setPicks(pickRes.data || []);
     setStandings(standingRes.data || []);
     setCatalog(catalogRes.data || []);
-    setError(eventRes.error?.message || standingRes.error?.message || "");
+    setError(publicErrorMessage(eventRes.error?.message || standingRes.error?.message || "", ""));
   }
 
   async function saveRules(event) {
@@ -122,7 +123,7 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
     setBusy(true);
     const { data, error: saveError } = await supabase.rpc("update_tier_rules", { p_pool: pool.id, p_rules: draft });
     setBusy(false);
-    if (saveError) { setError(saveError.message); return; }
+    if (saveError) { setError(publicErrorMessage(saveError.message)); return; }
     const next = normalizeTierRules(data || draft);
     setRules(next);
     setDraft(next);
@@ -154,7 +155,7 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
       });
     }
     setBusy(false);
-    if (result.error) { setError(result.error.message); return; }
+    if (result.error) { setError(publicErrorMessage(result.error.message)); return; }
     setError("");
     await reload();
   }
@@ -163,7 +164,7 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
     setBusy(true);
     const { error: saveError } = await supabase.from("tier_pool_events").update(changes).eq("id", eventRow.id);
     setBusy(false);
-    if (saveError) { setError(saveError.message); return; }
+    if (saveError) { setError(publicErrorMessage(saveError.message)); return; }
     setError("");
     await reload();
   }
@@ -172,7 +173,7 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
     setBusy(true);
     const { error: saveError } = await supabase.rpc("add_tier_pool_event", { p_pool: pool.id, p_catalog: row.id });
     setBusy(false);
-    if (saveError) { setError(saveError.message); return; }
+    if (saveError) { setError(publicErrorMessage(saveError.message)); return; }
     setError("");
     await reload();
   }
@@ -187,7 +188,7 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
       included_by_default: !!row.included_by_default,
     }).eq("id", row.id);
     setBusy(false);
-    if (saveError) { setError(saveError.message); return; }
+    if (saveError) { setError(publicErrorMessage(saveError.message)); return; }
     setError("");
     await reload();
   }
@@ -205,7 +206,7 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
       sort_order: catalog.length + 1,
     });
     setBusy(false);
-    if (saveError) { setError(saveError.message); return; }
+    if (saveError) { setError(publicErrorMessage(saveError.message)); return; }
     setError("");
     await reload();
   }
@@ -214,7 +215,7 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
     setBusy(true);
     const { error: saveError } = await supabase.from("season_event_sets").delete().eq("id", row.id);
     setBusy(false);
-    if (saveError) { setError(saveError.message); return; }
+    if (saveError) { setError(publicErrorMessage(saveError.message)); return; }
     await reload();
   }
 
@@ -337,7 +338,6 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
                 <div style={quiet}>
                   {eventRow.start_date ? `${eventRow.start_date} to ${eventRow.end_date || ""} · ` : ""}
                   {formatTierDeadline(eventRow.pick_deadline)}
-                  {eventRow.datagolf_event_id ? ` · DataGolf ${eventRow.datagolf_event_id}` : ""}
                   {open ? " · Picks open" : " · Picks locked"}
                 </div>
               </div>
@@ -440,7 +440,7 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
       p_confirm: rebuild.typed.trim(),
     });
     setBusy(false);
-    if (wiped.error) { setError(wiped.error.message); return; }
+    if (wiped.error) { setError(publicErrorMessage(wiped.error.message)); return; }
     setRebuild(null);
     setError("");
     await reload();
@@ -450,7 +450,7 @@ export default function TierPool({ supabase, pool, me, members, canManage, platf
     setBusy(true);
     const built = await supabase.rpc("build_tier_field", { p_pool: pool.id, p_event: eventRow.id });
     setBusy(false);
-    if (built.error) { setNotes(prev => ({ ...prev, [eventRow.id]: built.error.message })); return; }
+    if (built.error) { setNotes(prev => ({ ...prev, [eventRow.id]: publicErrorMessage(built.error.message) })); return; }
     setNotes(prev => ({ ...prev, [eventRow.id]: "" }));
     await reload();
   }
@@ -478,7 +478,7 @@ function SeasonList({ season, setKey, rows, busy, onChange, onSave, onAdd, onRem
             <input aria-label={`${row.name} name`} value={row.name} onChange={event => onChange(rows.map(item => item.id === row.id ? { ...item, name: event.target.value } : item))} style={{ ...button, color: BILLS_WHITE, minWidth: 180 }} />
             <input aria-label={`${row.name} start`} type="date" value={row.start_date || ""} onChange={event => onChange(rows.map(item => item.id === row.id ? { ...item, start_date: event.target.value } : item))} style={{ ...button, color: BILLS_WHITE }} />
             <input aria-label={`${row.name} end`} type="date" value={row.end_date || ""} onChange={event => onChange(rows.map(item => item.id === row.id ? { ...item, end_date: event.target.value } : item))} style={{ ...button, color: BILLS_WHITE }} />
-            <input aria-label={`${row.name} DataGolf id`} value={row.datagolf_event_id ?? ""} onChange={event => onChange(rows.map(item => item.id === row.id ? { ...item, datagolf_event_id: event.target.value } : item))} style={{ ...button, color: BILLS_WHITE, width: 80 }} />
+            <input aria-label={`${row.name} event ID`} placeholder="Event ID" value={row.datagolf_event_id ?? ""} onChange={event => onChange(rows.map(item => item.id === row.id ? { ...item, datagolf_event_id: event.target.value } : item))} style={{ ...button, color: BILLS_WHITE, width: 80 }} />
             <label style={{ fontSize: 12, color: "#94a3b8" }}>
               <input type="checkbox" checked={row.included_by_default !== false} onChange={event => onChange(rows.map(item => item.id === row.id ? { ...item, included_by_default: event.target.checked } : item))} /> In new pools
             </label>
@@ -492,7 +492,7 @@ function SeasonList({ season, setKey, rows, busy, onChange, onSave, onAdd, onRem
         <input aria-label="New event name" placeholder="Event name" value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} style={{ ...button, color: BILLS_WHITE, minWidth: 180 }} />
         <input aria-label="New event start" type="date" value={form.start_date} onChange={event => setForm({ ...form, start_date: event.target.value })} style={{ ...button, color: BILLS_WHITE }} />
         <input aria-label="New event end" type="date" value={form.end_date} onChange={event => setForm({ ...form, end_date: event.target.value })} style={{ ...button, color: BILLS_WHITE }} />
-        <input aria-label="New event DataGolf id" placeholder="DataGolf id" value={form.datagolf_event_id} onChange={event => setForm({ ...form, datagolf_event_id: event.target.value })} style={{ ...button, color: BILLS_WHITE, width: 110 }} />
+        <input aria-label="New event ID" placeholder="Event ID" value={form.datagolf_event_id} onChange={event => setForm({ ...form, datagolf_event_id: event.target.value })} style={{ ...button, color: BILLS_WHITE, width: 110 }} />
         <button type="submit" disabled={busy} style={{ ...button, background: BILLS_RED, color: BILLS_WHITE, border: "none" }}>Add to the list</button>
       </form>
     </section>
