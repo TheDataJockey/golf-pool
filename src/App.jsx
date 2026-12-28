@@ -34,6 +34,7 @@ import { tournamentEnd } from "./lib/scoring.js";
 import { canManagePool, confirmJoin, membersForPool, mergePoolEvents, navItemsForPool, normalizePool, pickCurrentPool, selectPicks, selectPosts, slugFromUrl, withEventCounts } from "./lib/pools.js";
 import { clearJoinCode, POOL_STORAGE_KEY, readJoinAuto, readJoinCode } from "./lib/route.js";
 import { authErrorFromHash, nameFromUser } from "./lib/accounts.js";
+import { publicErrorMessage } from "./lib/publicCopy.js";
 
 import Avatar from "./components/Avatar.jsx";
 import PoolSwitcher from "./components/PoolSwitcher.jsx";
@@ -389,7 +390,7 @@ export default function App() {
     e.preventDefault();
     setAuthError("");
     const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) setAuthError(error.message);
+    if (error) setAuthError(publicErrorMessage(error.message, "Couldn't sign in. Please try again."));
   }
 
   // Sends the password-reset email (also used from the create-account screen
@@ -398,7 +399,7 @@ export default function App() {
     const to = (address || "").trim();
     if (!to) { alert("Enter your email address first then click Forgot Password."); return; }
     const { error } = await supabase.auth.resetPasswordForEmail(to, { redirectTo: "https://baggersgolf.com/#recovery" });
-    if (error) { alert("Error sending reset email: " + error.message); }
+    if (error) { alert("Error sending reset email: " + publicErrorMessage(error.message, "Please try again.")); }
     else { alert(`Password reset email sent to ${to}! Check your inbox and click the link within 10 minutes.`); }
   }
 
@@ -474,7 +475,7 @@ export default function App() {
             const { error } = await supabase.auth.updateUser({ password: newPassword });
             if (error) {
               if (error.message.includes("different from the old password")) { alert("Please choose a different password than your current one."); }
-              else { alert("Error updating password: " + error.message); }
+              else { alert("Error updating password: " + publicErrorMessage(error.message, "Please try again.")); }
             } else {
               setResetMessage("Password updated successfully! Redirecting...");
               setTimeout(() => { setIsResetting(false); setNewPassword(""); window.location.href = "https://baggersgolf.com"; }, 2000);
@@ -510,7 +511,7 @@ export default function App() {
             onEnter={async (nextEmail) => {
               setAuthError("");
               const { error } = await supabase.auth.signInWithPassword({ email: nextEmail, password: "demo" });
-              if (error) setAuthError(error.message);
+              if (error) setAuthError(publicErrorMessage(error.message, "Couldn't sign in. Please try again."));
             }}
           />
           <div style={{ textAlign:"center", marginTop:16 }}>

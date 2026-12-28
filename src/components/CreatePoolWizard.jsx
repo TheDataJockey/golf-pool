@@ -4,6 +4,7 @@ import { BORDER, BILLS_RED, BILLS_WHITE } from "../lib/constants.js";
 import { parseEmails, sendPoolInvites, summarizeInvites } from "../lib/invites.js";
 import { currentSiteOrigin } from "../lib/accounts.js";
 import { inviteUrl } from "../lib/pools.js";
+import { publicErrorMessage } from "../lib/publicCopy.js";
 
 const inputStyle = {
   width: "100%", background: "rgba(255,255,255,0.06)", border: `1px solid ${BORDER}`, borderRadius: 10,
@@ -50,7 +51,7 @@ export default function CreatePoolWizard({ supabase, onCreated, onCancel }) {
     });
     if (createError || !data) {
       setBusy(false);
-      setError(createError?.message || "Could not create the pool");
+      setError(publicErrorMessage(createError?.message, "Could not create the pool"));
       return;
     }
     const { data: mine } = await supabase.from("v_my_pools").select("pool_id, invite_code").eq("pool_id", data);
@@ -63,7 +64,7 @@ export default function CreatePoolWizard({ supabase, onCreated, onCancel }) {
       try {
         results = results.concat(await sendPoolInvites(supabase, data, emails));
       } catch (err) {
-        setError(err.message || "The pool was created, but the invites didn't send.");
+        setError(publicErrorMessage(err.message, "The pool was created, but the invites didn't send."));
       }
     }
     setSummary(emails.length || invalid.length ? summarizeInvites(results) : "Share the link whenever you're ready.");

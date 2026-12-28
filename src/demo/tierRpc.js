@@ -33,7 +33,7 @@ export function demoBuildTierField(store, poolId, eventId) {
   const rules = normalizeTierRules(pool?.settings);
   const predictions = (store.golf_predictions || []).filter(row => same(row.event_id, event.golf_event_id));
   const tiers = assignTiers(predictions, rules.tier_count);
-  if (!tiers.length) return { data: null, error: { message: "no datagolf win odds for this event yet" } };
+  if (!tiers.length) return { data: null, error: { message: "Win odds aren't available for this event yet." } };
   store.tier_field_tiers = (store.tier_field_tiers || []).filter(row => !same(row.pool_event_id, eventId));
   for (const row of tiers) {
     store.tier_field_tiers.push({
@@ -80,7 +80,7 @@ export function demoRebuildTierField(store, poolId, eventId, confirmName, profil
     return { data: null, error: { message: "type the event name to wipe every card" } };
   }
   const predictions = (store.golf_predictions || []).filter(row => same(row.event_id, event.golf_event_id) && row.win_pct != null && row.player_name);
-  if (!predictions.length) return { data: null, error: { message: "no datagolf win odds for this event yet" } };
+  if (!predictions.length) return { data: null, error: { message: "Win odds aren't available for this event yet." } };
   const doomed = (store.tier_picks || []).filter(row => same(row.pool_id, poolId) && same(row.pool_event_id, eventId));
   store.tier_picks = (store.tier_picks || []).filter(row => !(same(row.pool_id, poolId) && same(row.pool_event_id, eventId)));
   const built = demoBuildTierField(store, poolId, eventId);

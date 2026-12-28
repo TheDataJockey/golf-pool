@@ -5,6 +5,8 @@
 // Supabase — screens and tests both call these.
 // ============================================================
 
+import { publicErrorMessage } from "./publicCopy.js";
+
 const ARCHIVED = "archived";
 
 function poolStatus(pool) {
@@ -199,7 +201,7 @@ export async function loadJoinPreview(supabase, code) {
   const { data, error } = await supabase.rpc("pool_preview", { p_code: code });
   const row = Array.isArray(data) ? data[0] : data;
   if (error || !row?.name) {
-    return { ok: false, stayed: true, error: error?.message || "Invite not valid" };
+    return { ok: false, stayed: true, error: publicErrorMessage(error?.message, "Invite not valid") };
   }
   return { ok: true, stayed: true, preview: row, text: joinPrompt(row) };
 }

@@ -19,6 +19,7 @@
 // ============================================================
 import { useEffect, useState } from "react";
 import { BORDER, BILLS_RED, BILLS_WHITE, COLORS } from "../lib/constants.js";
+import { publicErrorMessage } from "../lib/publicCopy.js";
 import { parseEmails, sendPoolInvites, summarizeInvites } from "../lib/invites.js";
 import { inviteUrl } from "../lib/pools.js";
 import Avatar from "./Avatar.jsx";
@@ -93,7 +94,7 @@ export default function AdminMembersPanel({ baggers, contestMembers, supabase, o
       p_status: status,
     });
     if (!error) { await onSaved(); setMsg(`✅ ${okText}`); }
-    else { setMsg("❌ " + error.message); }
+    else { setMsg("❌ " + publicErrorMessage(error.message)); }
     setSaving(false); resetMsg();
   }
 
@@ -103,7 +104,7 @@ export default function AdminMembersPanel({ baggers, contestMembers, supabase, o
       .update({ is_active: !member.is_active })
       .eq("id", member.id);
     if (!error) { await onSaved(); setMsg(`✅ ${member.name} marked ${!member.is_active ? "active" : "inactive"}`); }
-    else { setMsg("❌ " + error.message); }
+    else { setMsg("❌ " + publicErrorMessage(error.message)); }
     setSaving(false); resetMsg();
   }
 
@@ -116,7 +117,7 @@ export default function AdminMembersPanel({ baggers, contestMembers, supabase, o
       p_name: newMember.name,
     });
     if (!error) { await onSaved(); setShowAddForm(false); setNewMember({ name: "", email: "", pools: '["main"]' }); setMsg("✅ Invitation saved"); }
-    else { setMsg("❌ " + error.message); }
+    else { setMsg("❌ " + publicErrorMessage(error.message)); }
     setSaving(false); resetMsg();
   }
 
@@ -124,7 +125,7 @@ export default function AdminMembersPanel({ baggers, contestMembers, supabase, o
     setSaving(true);
     const { error } = await supabase.rpc("update_pool", { p_pool: currentPool.id, p_invite_enabled: enabled });
     if (!error) { await onSaved(); setMsg(enabled ? "✅ Invite link on" : "✅ Invite link off"); }
-    else { setMsg("❌ " + error.message); }
+    else { setMsg("❌ " + publicErrorMessage(error.message)); }
     setSaving(false); resetMsg();
   }
 
@@ -134,7 +135,7 @@ export default function AdminMembersPanel({ baggers, contestMembers, supabase, o
     if (!error) {
       onPoolPatch?.({ pick_reminders_enabled: enabled });
       setMsg(enabled ? "✅ Pick reminders on" : "✅ Pick reminders off");
-    } else { setMsg("❌ " + error.message); }
+    } else { setMsg("❌ " + publicErrorMessage(error.message)); }
     setSaving(false); resetMsg();
   }
 
@@ -142,7 +143,7 @@ export default function AdminMembersPanel({ baggers, contestMembers, supabase, o
     setSaving(true);
     const { error } = await supabase.rpc("update_pool", { p_pool: currentPool.id, p_rotate_code: true });
     if (!error) { await onSaved(); setMsg("✅ New link ready"); }
-    else { setMsg("❌ " + error.message); }
+    else { setMsg("❌ " + publicErrorMessage(error.message)); }
     setSaving(false); resetMsg();
   }
 
@@ -162,7 +163,7 @@ export default function AdminMembersPanel({ baggers, contestMembers, supabase, o
       .eq("pool_id", currentPool.id)
       .eq("tournament_id", eventRow.id);
     if (!error) { await onSaved(); setMsg("✅ Event updated"); }
-    else { setMsg("❌ " + error.message); }
+    else { setMsg("❌ " + publicErrorMessage(error.message)); }
     setSaving(false); resetMsg();
   }
 
@@ -173,7 +174,7 @@ export default function AdminMembersPanel({ baggers, contestMembers, supabase, o
       .update({ name: editData.name, email: editData.email?.toLowerCase() || null })
       .eq("id", editingId);
     if (!error) { await onSaved(); setEditingId(null); setMsg("✅ Member updated"); }
-    else { setMsg("❌ " + error.message); }
+    else { setMsg("❌ " + publicErrorMessage(error.message)); }
     setSaving(false); resetMsg();
   }
 
@@ -187,7 +188,7 @@ export default function AdminMembersPanel({ baggers, contestMembers, supabase, o
       is_active: true,
     });
     if (!error) { await onSaved(); setShowAddForm(false); setNewMember({ name: "", email: "", pools: '["main"]' }); setMsg("✅ Contest member added"); }
-    else { setMsg("❌ " + error.message); }
+    else { setMsg("❌ " + publicErrorMessage(error.message)); }
     setSaving(false); resetMsg();
   }
 
@@ -303,7 +304,7 @@ export default function AdminMembersPanel({ baggers, contestMembers, supabase, o
         <div style={{ fontSize: 20 }}>👤</div>
         <div>
           <div style={{ fontSize: 13, color: BILLS_WHITE, fontWeight: 600 }}>Admin — Member Management</div>
-          <div style={{ fontSize: 11, color: "#64748b" }}>Toggle active/inactive or add new members. All history preserved in Supabase.</div>
+          <div style={{ fontSize: 11, color: "#64748b" }}>Toggle active/inactive or add new members. All history preserved.</div>
         </div>
       </div>
 

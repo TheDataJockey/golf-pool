@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { BG, BORDER, BILLS_RED, BILLS_WHITE } from "../lib/constants.js";
 import { DemoBanner } from "../demo/DemoChrome.jsx";
 import { confirmJoin, loadJoinPreview } from "../lib/pools.js";
+import { publicErrorMessage } from "../lib/publicCopy.js";
 
 export default function JoinPool({ supabase, code, onJoined, onCancel, embedded = false }) {
   const [entered, setEntered] = useState(code || "");
@@ -37,7 +38,7 @@ export default function JoinPool({ supabase, code, onJoined, onCancel, embedded 
     const { data, error: joinError } = await confirmJoin(supabase, (preview ? entered || code : entered).trim());
     setBusy(false);
     if (joinError) {
-      setError(joinError.message || "Invite not valid");
+      setError(publicErrorMessage(joinError.message, "Invite not valid"));
       return;
     }
     onJoined(data);
